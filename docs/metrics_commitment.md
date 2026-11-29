@@ -40,3 +40,8 @@ with attributes defined from data that exists (categories, brands, price tier, h
 - 2026-11-22: added three rows (Sneha) before any Model 1 test-split result exists: the paired significance test on per-user NDCG@10 with its comparisons and
   correction, retrieval Recall@10 and Recall@50 with the prototype checks for the RAG step, and G-Eval for generated text with its human agreement check. RAG and
   G-Eval were requested by the professor at Checkpoint 3. No existing row was changed.
+- 2026-11-28: G-Eval scoring method fixed before any real output is scored. The judge returns the four scores as one structured
+  JSON object and does not extract token probabilities, so the committed alternative is used: the mean of 20 samples per case
+  (temperature 0.7, top_p 1.0, seed 2026 plus the case position), with the judge, revision and rubric pinned in `configs/judge/`
+  (PR #22, profile relevance wording added in PR #33). The 50 prototype requests, the 50 profile users and a separate 30-user
+  pilot set are frozen in `docs/judge/frozen_selection_20261128/selection.json`. No metric was added or removed.
