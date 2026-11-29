@@ -101,6 +101,30 @@ For each criterion, report Spearman correlation with the mean human score and
 agreement between raters. Under the commitment, rho <= 0 or p >= 0.05 means the
 criterion is unreliable. A successful API call does not establish judge quality.
 
+`human_agreement.py` runs this check in two steps. Before anyone rates, `sheets`
+writes one CSV per rater from the same case file the judge scores, plus the
+instructions. The sheets leave out the generator family and any judge score,
+use the judge's own steps and anchors, and put the rows in a different random
+order for each rater (seed 2026). They contain the case text, so keep them in
+controlled storage, not in Git. After both sheets are filled in, `analyze` checks
+that each rater scored every judged case with a whole number from 1 to 5, then
+reports per criterion the Spearman rho and p between the judge mean and the mean
+human score, the reliable or unreliable verdict on all cases, and the
+quadratic-weighted kappa, exact and within-one agreement between the raters.
+Intervals are 95% bootstrap intervals over cases (10,000 resamples, seed 2026).
+Explanations and profiles are also reported separately as a check, not used for
+the verdict. A judge run that is not in evaluation mode is labelled as a pilot.
+
+```bash
+python -m src.evaluation.judge.human_agreement sheets --cases /path/to/frozen_cases.jsonl \
+  --output results/human_rating_sheets --raters A B
+python -m src.evaluation.judge.human_agreement analyze \
+  --scores results/judge_final_attempt1/scores.jsonl \
+  --rating A=results/human_rating_sheets/rater_A.csv \
+  --rating B=results/human_rating_sheets/rater_B.csv \
+  --output results/human_agreement_attempt1
+```
+
 Local automated tests exercise the client and serving command without downloading
 model weights. Actual model loading, GPU memory, response validity and human
 calibration require the GPU run and human ratings. No real judge results or live
