@@ -42,6 +42,7 @@ others differ only in later wording, because a different GPU rounds numbers slig
 
 During the run, profiles were saved in 29 parts of 2,000 users, so a crash would only have lost the current part.
 Each part was copied to the shared Drive as soon as it finished, so Ruchika could start before the run ended.
+Why the threshold is 0.5 here, when the pilot's batching gate was 0.8. The two checks answer different questions. The pilot gate compared the same user generated in a batch and alone, on the same GPU, to catch padding corruption; it used the lowest similarity, and 0.8 turned out too strict even there (same-GPU pairs ranged from 0.63 to 1.0, mean 0.89, all with the same content). The pilot-match check compares the approved pilot (L4) with a different GPU (the 4090), where wording drifts more, and its job is only to catch a broken setup, such as a wrong model, settings or library, before a 25-hour run. A broken setup produces profiles that read like another user's: across 2,000 random pairs of different users, the similarity is 0.08 on average and never above 0.35, and an average over 8 such pairs never exceeded 0.13 in 5,000 tries. A threshold of 0.5 on the average of 8 users therefore sits far above any broken setup and well below the normal drift between GPUs (this run: 0.785; even its lowest single pair, 0.375, is above every different-user pair).
 
 ## Results
 
