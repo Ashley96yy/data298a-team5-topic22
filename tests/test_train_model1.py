@@ -102,6 +102,21 @@ class ItemTextSmokeTests(unittest.TestCase):
             self.assertNotIn('model_class', meta)
 
 
+class SmokeFlagTests(unittest.TestCase):
+    def test_synthetic_smoke_refuses_item_text_embeddings(self):
+        import contextlib, io
+        from unittest.mock import patch
+        from src.training import train_model1
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()) as err:
+            argv = ['train_model1', '--synthetic-smoke', '--output-dir', str(Path(tmp) / 'run'),
+                    '--item-text-embeddings', str(Path(tmp) / 'does_not_exist')]
+            with patch('sys.argv', argv), self.assertRaises(SystemExit) as raised:
+                train_model1.main()
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn('does not use --item-text-embeddings', err.getvalue())
+            self.assertFalse((Path(tmp) / 'run').exists())             # nothing was trained
+
+
 class VerifiedEmbeddingTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -138,6 +153,21 @@ class VerifiedEmbeddingTests(unittest.TestCase):
         pd.DataFrame({'item_idx': [1, 2, 3], 'item_text': ['a', 'b', 'changed']}).to_parquet(self.root / 'item_text.parquet')
         with self.assertRaisesRegex(ValueError, 'differs from the frozen|belongs to a different|Embedding source differs'):
             load_verified_embeddings(self.root, directory, 3)
+
+    def test_artifact_recording_a_modified_source_is_refused_even_if_it_matches_the_disk(self):
+        pd.DataFrame({'item_idx': [1, 2, 3], 'item_text': ['a', 'b', 'changed']}).to_parquet(self.root / 'item_text.parquet')
+        forged = {**self.metadata, 'verified_files': {n: digest(self.root / n) for n in self.metadata['verified_files']}}
+        directory = self.save('forged', forged)                       # artifact and disk agree, the frozen manifest does not
+        with self.assertRaisesRegex(ValueError, 'different source than the frozen manifest'):
+            load_verified_embeddings(self.root, directory, 3)
+
+    def test_source_missing_from_the_frozen_manifest_is_refused(self):
+        manifest = json.loads((self.root / 'manifest.json').read_text())
+        del manifest['processed_files']['item_text.parquet']
+        (self.root / 'manifest.json').write_text(json.dumps(manifest))
+        metadata = {**self.metadata, 'manifest_sha256': digest(self.root / 'manifest.json')}
+        with self.assertRaisesRegex(ValueError, 'no hash for embedding source'):
+            load_verified_embeddings(self.root, self.save('nomanifest', metadata), 3)
 
     def test_artifact_must_record_both_source_files(self):
         metadata = {**self.metadata, 'verified_files': {'item_text.parquet': self.metadata['verified_files']['item_text.parquet']}}

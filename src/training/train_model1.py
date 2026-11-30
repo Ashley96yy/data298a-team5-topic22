@@ -202,6 +202,9 @@ def main():
     parser.add_argument('--min-delta', type=float, default=0.0)
     parser.add_argument('--synthetic-smoke', action='store_true')
     args = parser.parse_args()
+    if args.synthetic_smoke and args.item_text_embeddings:
+        parser.error('--synthetic-smoke trains a plain SASRec on synthetic data and does not use --item-text-embeddings; '
+                     'drop one of them')
     if args.synthetic_smoke:
         summary = synthetic_model1_smoke(args.output_dir)
         print('Synthetic Model 1 smoke: PASS (plumbing only, not a result):', summary['best_epoch'])
