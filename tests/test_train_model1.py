@@ -7,7 +7,10 @@ import numpy as np
 import pandas as pd
 import torch
 
+from src.data.item_embeddings import digest, save_embeddings
+from src.data.verified_embeddings import load_verified_embeddings
 from src.data.profile_file import write_profile_file, read_profile_file
+from src.models.text_sasrec import load_text_checkpoint
 from src.models.distill import DistillLog
 from src.training.train_model1 import (build_targets, check_optimizer, make_schedule, synthetic_model1_smoke,
                                       targets_sha256, write_synthetic_profile)
@@ -74,6 +77,106 @@ class SmokeTests(unittest.TestCase):
             self.assertEqual(log['alpha'].tolist()[:2], [0.6, 0.6])
             self.assertTrue((log['alpha'].iloc[2:] == 0.0).all())
             self.assertTrue((out / 'best.pt').exists())
+
+
+class ItemTextSmokeTests(unittest.TestCase):
+    def test_text_student_trains_with_distillation_and_records_what_the_loaders_need(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'run'
+            summary = synthetic_model1_smoke(out, item_text=True)
+            self.assertGreaterEqual(summary['best_epoch'], 3)                        # same two-stage schedule as the plain student
+            meta = json.loads((out / 'run_config.json').read_text())['metadata']
+            self.assertEqual(meta['model_class'], 'TextSASRec')
+            self.assertEqual(meta['text_architecture']['text_dimension'], 8)
+            self.assertEqual(meta['profile_source'], 'synthetic')
+            log = pd.read_csv(out / 'distill_log.csv')
+            self.assertEqual(log['alpha'].tolist()[:2], [0.6, 0.6])
+            model, checkpoint = load_text_checkpoint(out / 'best.pt')                # the loader the evaluator uses
+            self.assertEqual(checkpoint['epoch'], summary['best_epoch'])
+            self.assertTrue(torch.isfinite(model.next_item_scores(torch.tensor([[0, 0, 1, 2, 3]]))).all())
+
+    def test_plain_smoke_is_not_marked_as_a_text_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            synthetic_model1_smoke(Path(tmp) / 'run')
+            meta = json.loads((Path(tmp) / 'run' / 'run_config.json').read_text())['metadata']
+            self.assertNotIn('model_class', meta)
+
+
+class SmokeFlagTests(unittest.TestCase):
+    def test_synthetic_smoke_refuses_item_text_embeddings(self):
+        import contextlib, io
+        from unittest.mock import patch
+        from src.training import train_model1
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()) as err:
+            argv = ['train_model1', '--synthetic-smoke', '--output-dir', str(Path(tmp) / 'run'),
+                    '--item-text-embeddings', str(Path(tmp) / 'does_not_exist')]
+            with patch('sys.argv', argv), self.assertRaises(SystemExit) as raised:
+                train_model1.main()
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn('does not use --item-text-embeddings', err.getvalue())
+            self.assertFalse((Path(tmp) / 'run').exists())             # nothing was trained
+
+
+class VerifiedEmbeddingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        pd.DataFrame({'item_idx': [1, 2, 3], 'item_text': ['a', 'b', 'c']}).to_parquet(self.root / 'item_text.parquet')
+        (self.root / 'dataset_info.json').write_text(json.dumps({'n_items': 3}))
+        names = ['item_text.parquet', 'dataset_info.json']
+        (self.root / 'manifest.json').write_text(json.dumps({'processed_files': {n: {'sha256': digest(self.root / n)} for n in names}}))
+        matrix = np.random.default_rng(0).normal(size=(4, 384)).astype(np.float32)
+        matrix /= np.linalg.norm(matrix, axis=1, keepdims=True)
+        matrix[0] = 0
+        self.metadata = {'n_items': 3, 'manifest_sha256': digest(self.root / 'manifest.json'),
+                         'verified_files': {n: digest(self.root / n) for n in names},
+                         'model_id': 'sentence-transformers/all-MiniLM-L6-v2',
+                         'revision': '1110a243fdf4706b3f48f1d95db1a4f5529b4d41', 'dimension': 384, 'pooling': 'mean',
+                         'max_length': 256, 'encoder': 'minilm', 'normalize': True, 'encoded_items': 3,
+                         'complete_catalog': True}
+        self.matrix = matrix
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def save(self, name, metadata=None):
+        save_embeddings(self.root / name, 'minilm', self.matrix, metadata or self.metadata)
+        return self.root / name
+
+    def test_matching_artifact_loads(self):
+        vectors, metadata = load_verified_embeddings(self.root, self.save('ok'), 3)
+        self.assertEqual(vectors.shape, (4, 384))
+        self.assertEqual(metadata['encoder'], 'minilm')
+
+    def test_changed_source_file_is_refused(self):
+        directory = self.save('ok')
+        pd.DataFrame({'item_idx': [1, 2, 3], 'item_text': ['a', 'b', 'changed']}).to_parquet(self.root / 'item_text.parquet')
+        with self.assertRaisesRegex(ValueError, 'differs from the frozen|belongs to a different|Embedding source differs'):
+            load_verified_embeddings(self.root, directory, 3)
+
+    def test_artifact_recording_a_modified_source_is_refused_even_if_it_matches_the_disk(self):
+        pd.DataFrame({'item_idx': [1, 2, 3], 'item_text': ['a', 'b', 'changed']}).to_parquet(self.root / 'item_text.parquet')
+        forged = {**self.metadata, 'verified_files': {n: digest(self.root / n) for n in self.metadata['verified_files']}}
+        directory = self.save('forged', forged)                       # artifact and disk agree, the frozen manifest does not
+        with self.assertRaisesRegex(ValueError, 'different source than the frozen manifest'):
+            load_verified_embeddings(self.root, directory, 3)
+
+    def test_source_missing_from_the_frozen_manifest_is_refused(self):
+        manifest = json.loads((self.root / 'manifest.json').read_text())
+        del manifest['processed_files']['item_text.parquet']
+        (self.root / 'manifest.json').write_text(json.dumps(manifest))
+        metadata = {**self.metadata, 'manifest_sha256': digest(self.root / 'manifest.json')}
+        with self.assertRaisesRegex(ValueError, 'no hash for embedding source'):
+            load_verified_embeddings(self.root, self.save('nomanifest', metadata), 3)
+
+    def test_artifact_must_record_both_source_files(self):
+        metadata = {**self.metadata, 'verified_files': {'item_text.parquet': self.metadata['verified_files']['item_text.parquet']}}
+        with self.assertRaisesRegex(ValueError, 'both verified source files'):
+            load_verified_embeddings(self.root, self.save('partial', metadata), 3)
+
+    def test_wrong_catalog_size_is_refused(self):
+        with self.assertRaises(ValueError):
+            load_verified_embeddings(self.root, self.save('ok'), 4)
 
 
 class InterruptedRunTests(unittest.TestCase):

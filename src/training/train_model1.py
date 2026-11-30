@@ -7,6 +7,9 @@ frozen per-user profile targets, the two-stage distillation schedule (src.models
         --device cuda --targets profiles.npz --alpha 0.6 --stage1-epochs 20 --output-dir results/model1/g7_s42_a0.6_e20
 
 (alpha and stage-1 length above are placeholders until the team decides them.) Profile file format: src/data/profile_file.py.
+Add --item-text-embeddings DIR to train the student as a TextSASRec (frozen item-text vectors fused into the item embedding,
+src.models.text_sasrec) instead of a plain SASRec; the distillation is unchanged. DIR is an artifact written by
+src.data.item_embeddings and is checked against the frozen dataset before training.
 Smoke test of the plumbing on synthetic data only (never a result):   --synthetic-smoke --output-dir /tmp/m1_smoke
 """
 import argparse
@@ -19,10 +22,12 @@ import numpy as np
 import pandas as pd
 import torch
 
+from src.data.verified_embeddings import load_verified_embeddings
 from src.data.profile_file import read_profile_file, write_profile_file
 from src.data.sequence_dataset import make_dataloaders
 from src.models.distill import DistillLog, DistillSchedule, PCAReducer, ProfileTargets, make_epoch_fn
 from src.models.sasrec import SASRec
+from src.models.text_sasrec import TextSASRec
 from src.training.integration_check import digest, load_verified_data
 from src.training.train import TIE_POLICY, code_provenance, resolve_config
 from src.training.trainer import TrainingSettings, fit, make_shared_validator, seed_everything
@@ -41,6 +46,13 @@ def make_schedule(alpha, stage1_epochs, epochs, use_beta=True):
     if type(stage1_epochs) is not int or not 1 <= stage1_epochs < epochs:
         raise ValueError(f'--stage1-epochs must be an integer in [1, epochs - 1] (epochs = {epochs})')
     return DistillSchedule(alpha=alpha, stage1_epochs=stage1_epochs, use_beta=use_beta)
+
+
+def text_model_metadata(model, embedding_metadata):
+    """What the checkpoint loader (load_text_checkpoint) and the test evaluator read back for a TextSASRec run."""
+    return {'model_class': 'TextSASRec', 'text_architecture': model.architecture,
+            'text_fusion': 'ID plus bias-free projected frozen text; tied input/output',
+            'projection_initialization': 'zeros', 'embedding_artifact': embedding_metadata}
 
 
 def build_targets(profile, n_users, n_components, users=None):
@@ -111,11 +123,12 @@ def write_synthetic_profile(path, n_users=40):
     write_profile_file(path, np.arange(n_users), np.random.default_rng(0).normal(size=(n_users, 24)), 'synthetic', True)
 
 
-def synthetic_model1_smoke(output_dir, *, fail_at_epoch=None, resume_from=None, profile_path=None):
+def synthetic_model1_smoke(output_dir, *, fail_at_epoch=None, resume_from=None, profile_path=None, item_text=False):
     """Plumbing check on a tiny synthetic fixture. Not Amazon data, not a research result.
 
     fail_at_epoch injects a validation failure at that epoch (to test interrupted runs); resume_from resumes a previous
-    run into output_dir; profile_path reuses one profile file, so both runs record the same profile hash."""
+    run into output_dir; profile_path reuses one profile file, so both runs record the same profile hash; item_text trains
+    a TextSASRec on random synthetic text vectors instead of a plain SASRec."""
     torch.set_num_threads(2)
     seed_everything(42)
     n_users, n_items, hidden = 40, 30, 16
@@ -125,7 +138,12 @@ def synthetic_model1_smoke(output_dir, *, fail_at_epoch=None, resume_from=None, 
         'val_item': [(u + 7) % n_items + 1 for u in range(n_users)],
         'test_item': [(u + 11) % n_items + 1 for u in range(n_users)]})
     loaders = make_dataloaders(sequences, max_len=50, batch_size=8, eval_batch_size=8, seed=42, pin_memory=False)
-    model = SASRec(n_items, max_len=50, hidden_size=hidden, num_heads=2, num_layers=1, dropout=0.1)
+    if item_text:
+        text = np.random.default_rng(1).normal(size=(n_items + 1, 8)).astype(np.float32)
+        text[0] = 0.0
+        model = TextSASRec(n_items, text, max_len=50, hidden_size=hidden, num_heads=2, num_layers=1, dropout=0.1)
+    else:
+        model = SASRec(n_items, max_len=50, hidden_size=hidden, num_heads=2, num_layers=1, dropout=0.1)
 
     calls = {'n': 0}
 
@@ -158,6 +176,8 @@ def synthetic_model1_smoke(output_dir, *, fail_at_epoch=None, resume_from=None, 
     settings = TrainingSettings(epochs=4, patience=2, optimizer='Adam', learning_rate=0.001, weight_decay=0.0, seed=42)
     metadata = {'purpose': 'synthetic_smoke_only_not_Amazon_results', 'selection_split': 'val',
                 **distill_metadata(profile, targets, schedule, hidden)}
+    if item_text:
+        metadata.update(text_model_metadata(model, {'synthetic': True}))
     return run_distilled(model, loaders, validate, settings, output_dir, metadata, targets, schedule,
                          resume_from=resume_from)
 
@@ -174,6 +194,7 @@ def main():
     parser.add_argument('--targets', help='Profile file (.npz), see src/data/profile_file.py')
     parser.add_argument('--alpha', type=float, help='weight of the distillation term in stage 1, in (0, 1]')
     parser.add_argument('--stage1-epochs', type=int)
+    parser.add_argument('--item-text-embeddings', help='Item-text embedding artifact directory: train a TextSASRec student')
     parser.add_argument('--no-beta', action='store_true', help='turn off the dynamic rescaling of the distillation term')
     parser.add_argument('--eval-batch-size', type=int, default=128)
     parser.add_argument('--limit-train-users', type=int)
@@ -181,6 +202,9 @@ def main():
     parser.add_argument('--min-delta', type=float, default=0.0)
     parser.add_argument('--synthetic-smoke', action='store_true')
     args = parser.parse_args()
+    if args.synthetic_smoke and args.item_text_embeddings:
+        parser.error('--synthetic-smoke trains a plain SASRec on synthetic data and does not use --item-text-embeddings; '
+                     'drop one of them')
     if args.synthetic_smoke:
         summary = synthetic_model1_smoke(args.output_dir)
         print('Synthetic Model 1 smoke: PASS (plumbing only, not a result):', summary['best_epoch'])
@@ -205,9 +229,14 @@ def main():
         users = data['sequences'].user_idx.iloc[:args.limit_val_users].to_numpy()
         profile = read_profile_file(args.targets)                       # synthetic profiles are refused here
         targets, _ = build_targets(profile, data['n_users'], hyper['hidden_size'], users=sequences.user_idx.to_numpy())
+        embedding_metadata = None
+        if args.item_text_embeddings:
+            vectors, embedding_metadata = load_verified_embeddings(
+                config['data']['processed_dir'], args.item_text_embeddings, data['n_items'])
         seed_everything(args.seed)
-        model = SASRec(data['n_items'], max_len=data['max_seq_len'], hidden_size=hyper['hidden_size'],
-                       dropout=hyper['dropout'], num_heads=training['num_heads'], num_layers=training['num_layers'])
+        shape = dict(max_len=data['max_seq_len'], hidden_size=hyper['hidden_size'], dropout=hyper['dropout'],
+                     num_heads=training['num_heads'], num_layers=training['num_layers'])
+        model = SASRec(data['n_items'], **shape) if embedding_metadata is None else TextSASRec(data['n_items'], vectors, **shape)
         loaders = make_dataloaders(sequences, max_len=data['max_seq_len'], batch_size=training['batch_size'],
                                    seed=args.seed, sliding_window=False, pin_memory=args.device == 'cuda')
         validate = make_shared_validator(evaluator, data, device=args.device, batch_size=args.eval_batch_size, users=users)
@@ -220,6 +249,10 @@ def main():
                     'manifest_sha256': digest(Path(config['data']['processed_dir']) / 'manifest.json'),
                     'verified_files': hashes, **distill_metadata(profile, targets, schedule, hyper['hidden_size']),
                     **code_provenance()}
+        if embedding_metadata is not None:
+            metadata.update(text_model_metadata(model, embedding_metadata))
+            for name in ('src/models/text_sasrec.py', 'src/data/item_embeddings.py', 'src/data/verified_embeddings.py'):
+                metadata['source_sha256'][name] = digest(ROOT / name)
         run_distilled(model, loaders, validate, settings, args.output_dir, metadata, targets, schedule, args.resume)
     except (ValueError, FileNotFoundError, FileExistsError) as error:
         parser.exit(2, f'Training not started/completed: {error}\n')
