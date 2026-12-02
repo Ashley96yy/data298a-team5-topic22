@@ -14,3 +14,8 @@ For optional trained SASRec inference, install `app/requirements-sasrec.txt` and
 set `SASREC_CHECKPOINT` plus `SASREC_CHECKPOINT_SHA256` before starting Streamlit.
 See `docs/demo.md` for frozen-artifact checks and the exact setup. Model weights
 and generated artifacts stay outside Git.
+
+For the distilled Model 1 student, set `MODEL1_CHECKPOINT` and
+`MODEL1_CHECKPOINT_SHA256`. Plain and item-text students are supported; both use
+verified frozen-data artifacts. `DEMO_ARTIFACTS` optionally selects a private
+artifact directory. See `docs/demo.md` for the DAT-90 acceptance checklist.

@@ -18,7 +18,7 @@ st.set_page_config(page_title='Skin care recommender', layout='wide')
 
 @st.cache_resource
 def load_recommender():
-    artifacts = ROOT / 'app' / 'artifacts'
+    artifacts = Path(os.environ.get('DEMO_ARTIFACTS', ROOT / 'app' / 'artifacts'))
     recommender = Recommender(artifacts)
     checkpoint = os.environ.get('SASREC_CHECKPOINT')
     checksum = os.environ.get('SASREC_CHECKPOINT_SHA256')
@@ -27,6 +27,13 @@ def load_recommender():
     if checkpoint:
         from src.serving.sasrec import register_sasrec
         register_sasrec(recommender, checkpoint, checksum, artifacts)
+    model1_checkpoint = os.environ.get('MODEL1_CHECKPOINT')
+    model1_checksum = os.environ.get('MODEL1_CHECKPOINT_SHA256')
+    if bool(model1_checkpoint) != bool(model1_checksum):
+        raise ValueError('Set both MODEL1_CHECKPOINT and MODEL1_CHECKPOINT_SHA256')
+    if model1_checkpoint:
+        from src.serving.sasrec import register_model1
+        register_model1(recommender, model1_checkpoint, model1_checksum, artifacts)
     return recommender
 
 
@@ -59,7 +66,8 @@ with st.sidebar:
     st.header('Settings')
     method = st.radio('Recommender', rec.methods, index=rec.methods.index('markov'),
                       help='popularity: most bought products. markov: common next purchases. '
-                           'sasrec: a trained model using the order of your recent purchases.')
+                           'sasrec: a trained model using the order of your recent purchases. '
+                           'model1: a student model trained with profile guidance.')
     k = st.slider('Number of recommendations', 3, 20, 10)
     st.button('Load a real example user', on_click=load_example)
     st.button('Clear my history', on_click=lambda: st.session_state.update(history=[]))
