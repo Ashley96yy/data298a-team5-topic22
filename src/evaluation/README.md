@@ -215,6 +215,12 @@ python -B -m src.evaluation.judge_selection --processed data/processed \
 
 Selection: `docs/judge/frozen_selection_20261128/selection.json`.
 
+The script reads the manifest and `sequences.parquet` once each and parses the same
+bytes it checked, so a file replaced after the check cannot change the selection. The
+frozen record was drawn before that review change, so its `code_sha256` belongs to
+the earlier script (commit `2d57c8e`). Redrawing with the current script gives the same
+users and the same input hashes.
+
 ## Tests
 
 ```sh

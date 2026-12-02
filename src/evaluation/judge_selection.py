@@ -16,6 +16,8 @@ Only user_idx integers are written (no histories, titles or text).
     python -m src.evaluation.judge_selection --processed data/processed --output docs/judge/frozen_selection_20261128
 """
 import argparse
+import hashlib
+import io
 import json
 import sys
 from datetime import datetime, timezone
@@ -24,7 +26,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from src.evaluation.common import digest, json_ready, verify_files, write_new
+from src.evaluation.common import digest, json_ready, write_new
 
 SEED = 2026
 SELECTED = 50
@@ -50,13 +52,28 @@ def draw(users, seed=SEED, selected=SELECTED, reserves=RESERVES, pilot=PILOT):
     return out
 
 
+def read_verified_users(processed):
+    """Read the manifest and sequences.parquet once each, check the bytes, and parse those same bytes.
+
+    Hashing one read and parsing another would let a file replaced in between give a selection that does not
+    match the recorded hash.
+    """
+    manifest_bytes = (processed / 'manifest.json').read_bytes()
+    manifest = json.loads(manifest_bytes)
+    data = (processed / 'sequences.parquet').read_bytes()
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != manifest['processed_files']['sequences.parquet']['sha256']:
+        raise ValueError('Manifest checksum mismatch: sequences.parquet')
+    users = pd.read_parquet(io.BytesIO(data), columns=['user_idx'])['user_idx'].to_numpy()
+    return users, {'sequences.parquet': actual}, hashlib.sha256(manifest_bytes).hexdigest()
+
+
 def run(args):
     output = Path(args.output)
     if output.exists():
         raise FileExistsError(f'{output} exists; a frozen selection is never overwritten')
     processed = Path(args.processed)
-    hashes = verify_files(processed, ['sequences.parquet'])
-    users = pd.read_parquet(processed / 'sequences.parquet', columns=['user_idx'])['user_idx'].to_numpy()
+    users, hashes, manifest_sha256 = read_verified_users(processed)
     selection = draw(users)
     record = {'purpose': 'frozen users for the G-Eval cases and the prototype checks (docs/metrics_commitment.md)',
               'seed': SEED, 'method': 'SeedSequence(2026).spawn(3): one random order of all test users per set; '
@@ -64,7 +81,7 @@ def run(args):
               'n_users_drawn_from': int(len(users)), 'selection': selection,
               'reserve_rule': 'replace a selected user only if it has no profile or no output, using the first '
                               'unused reserve of the same set, and record every replacement',
-              'verified_inputs': hashes, 'manifest_sha256': digest(processed / 'manifest.json'),
+              'verified_inputs': hashes, 'manifest_sha256': manifest_sha256,
               'code_sha256': digest(Path(__file__)), 'numpy_version': np.__version__,
               'created_utc': datetime.now(timezone.utc).isoformat(timespec='seconds')}
     output.mkdir(parents=True)

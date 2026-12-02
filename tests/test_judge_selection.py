@@ -4,6 +4,7 @@ import io
 import json
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -59,6 +60,39 @@ class CommandTests(unittest.TestCase):
             self.assertEqual(record['selection'], J.draw(np.arange(500)))
             with self.assertRaises(SystemExit):
                 J.main(['--processed', str(processed), '--output', str(out)])
+
+    def test_file_replaced_after_reading_cannot_change_the_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            processed = Path(tmp) / 'processed'
+            processed.mkdir()
+            sequences = processed / 'sequences.parquet'
+            pd.DataFrame({'user_idx': np.arange(500)}).to_parquet(sequences)
+            original_hash = J.digest(sequences)
+            (processed / 'manifest.json').write_text(json.dumps(
+                {'processed_files': {'sequences.parquet': {'sha256': original_hash}}}))
+            replacement = Path(tmp) / 'replacement.parquet'
+            pd.DataFrame({'user_idx': np.arange(1000, 1500)}).to_parquet(replacement)
+
+            real_read_bytes, reads = Path.read_bytes, []
+
+            def read_then_replace(path):
+                data = real_read_bytes(path)
+                reads.append(path.name)
+                if path == sequences:                              # swap the file right after it is read
+                    sequences.write_bytes(real_read_bytes(replacement))
+                return data
+
+            out = Path(tmp) / 'selection'
+            with mock.patch.object(Path, 'read_bytes', read_then_replace), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                J.main(['--processed', str(processed), '--output', str(out)])
+            record = json.loads((out / 'selection.json').read_text())
+            self.assertEqual(record['verified_inputs'], {'sequences.parquet': original_hash})
+            self.assertEqual(record['selection'], J.draw(np.arange(500)))
+            self.assertEqual(record['n_users_drawn_from'], 500)
+            self.assertEqual(reads.count('sequences.parquet'), 1)
+            self.assertEqual(reads.count('manifest.json'), 1)
+            self.assertNotEqual(J.digest(sequences), original_hash)    # the swap really happened
 
     def test_changed_sequences_are_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
