@@ -45,7 +45,7 @@ ALL_REASON_CODES = frozenset({
     OUTPUT_SEEN_ITEM, OUTPUT_DUPLICATE, OUTPUT_TRUNCATED, FALLBACK_FILL, RECOMMENDER_ERROR,
 })
 
-_REQUEST_ID = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+_REQUEST_ID = re.compile(r'[A-Za-z0-9_-]{1,64}')     # used with fullmatch: $ would accept a trailing newline
 
 
 def _is_int(x):
@@ -69,7 +69,7 @@ def new_request_id():
 def _safe_request_id(request_id):
     if request_id is None:
         return new_request_id()
-    return request_id if isinstance(request_id, str) and _REQUEST_ID.match(request_id) else 'invalid-request-id'
+    return request_id if isinstance(request_id, str) and _REQUEST_ID.fullmatch(request_id) else 'invalid-request-id'
 
 
 @dataclass(frozen=True)
