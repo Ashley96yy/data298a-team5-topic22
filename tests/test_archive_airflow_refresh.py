@@ -7,6 +7,8 @@ import tempfile
 import unittest
 import os
 import subprocess
+import sys
+import tarfile
 from scripts.aws.archive_airflow_refresh import prepare
 
 class ArchiveTests(unittest.TestCase):
@@ -55,9 +57,30 @@ class ArchiveTests(unittest.TestCase):
     def test_mismatched_run_refused(self):
         d=json.loads(self.record.read_text());d['processed_dir']='pipeline_data/runs/another/processed';self.record.write_text(json.dumps(d))
         with self.assertRaises(ValueError):self.run_archive()
-    def upload(self, corrupt=False):
+    def upload(self, corrupt=False, replace_source=False, bad_hash=False, optimize=False):
         self.run_archive()
+        if bad_hash:
+            with tarfile.open(self.out, 'r:gz') as archive:
+                members = [(m, archive.extractfile(m).read()) for m in archive.getmembers()]
+            with tarfile.open(self.out, 'w:gz') as archive:
+                for member, data in members:
+                    if member.name == 'archive_manifest.json':
+                        manifest = json.loads(data)
+                        next(iter(manifest['files'].values()))['sha256'] = '0' * 64
+                        data = json.dumps(manifest).encode()
+                        member.size = len(data)
+                    archive.addfile(member, io.BytesIO(data))
+        self.original_archive = self.out.read_bytes()
         bindir=self.repo/'bin';bindir.mkdir()
+        # Replace the caller's archive after validation, before hashing/upload.
+        wrapper = bindir/'python3'
+        wrapper.write_text('#!' + sys.executable + '\n' + """import os, sys
+from pathlib import Path
+if sys.argv[1:2] == ['-c'] and 'uuid' in sys.argv[2] and os.environ.get('REPLACE_SOURCE') == '1':
+    Path(os.environ['ORIGINAL_ARCHIVE']).write_bytes(b'replacement after validation')
+os.execv(sys.executable, [sys.executable] + sys.argv[1:])
+""")
+        wrapper.chmod(0o755)
         fake=bindir/'aws'
         fake.write_text("""#!/usr/bin/env python3
 import os,sys,shutil
@@ -72,7 +95,9 @@ src,dst=path(a[2]),path(a[3]);dst.parent.mkdir(parents=True,exist_ok=True);shuti
 if a[2].startswith('s3://') and os.environ.get('CORRUPT')=='1':dst.write_bytes(b'corrupted readback')
 """)
         fake.chmod(0o755)
-        env=dict(os.environ, PATH=str(bindir)+os.pathsep+os.environ['PATH'], FAKE_S3=str(self.repo/'s3'), TMPDIR=str(self.repo), CORRUPT='1' if corrupt else '0')
+        env=dict(os.environ, PATH=str(bindir)+os.pathsep+os.environ['PATH'], FAKE_S3=str(self.repo/'s3'), TMPDIR=str(self.repo), CORRUPT='1' if corrupt else '0',
+                 REPLACE_SOURCE='1' if replace_source else '0', ORIGINAL_ARCHIVE=str(self.out),
+                 PYTHONOPTIMIZE='1' if optimize else '0')
         script=Path(__file__).resolve().parents[1]/'scripts/aws/upload_refresh_archive.sh'
         return subprocess.run(['bash',str(script),str(self.out)],env=env,capture_output=True,text=True)
     def test_upload_verified_receipt(self):
@@ -82,4 +107,25 @@ if a[2].startswith('s3://') and os.environ.get('CORRUPT')=='1':dst.write_bytes(b
     def test_upload_corrupt_readback_no_receipt(self):
         result=self.upload(corrupt=True);self.assertNotEqual(result.returncode,0)
         self.assertFalse(list((self.repo/'s3').rglob('verified.json')))
+    def test_replaced_source_uploads_only_the_validated_snapshot(self):
+        result = self.upload(replace_source=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.out.read_bytes(), b'replacement after validation')
+        uploaded = list((self.repo/'s3').rglob('refresh.tar.gz'))
+        self.assertEqual(len(uploaded), 1)
+        self.assertEqual(uploaded[0].read_bytes(), self.original_archive)
+        receipt = json.loads(next((self.repo/'s3').rglob('verified.json')).read_text())
+        self.assertEqual(receipt['archive_sha256'], hashlib.sha256(self.original_archive).hexdigest())
+        self.assertFalse(list(self.repo.glob('tmp.*')))
+    def test_bad_hash_rejected_even_with_python_optimization(self):
+        result = self.upload(bad_hash=True, optimize=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('checksum or size mismatch', result.stderr)
+        self.assertFalse(list((self.repo/'s3').rglob('refresh.tar.gz')))
+        self.assertFalse(list(self.repo.glob('*.verified.json')))
+        self.assertFalse(list(self.repo.glob('tmp.*')))
+    def test_valid_upload_with_python_optimization(self):
+        result = self.upload(optimize=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(list((self.repo/'s3').rglob('verified.json'))), 1)
 if __name__=='__main__':unittest.main()

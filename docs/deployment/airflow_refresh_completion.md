@@ -21,7 +21,7 @@ If scheduler is running, verify the DAG is paused and no run is active:
 
 ```bash
 sudo docker compose --env-file .env -f orchestration/compose.yaml exec -T airflow-scheduler airflow dags list --output table
-sudo docker compose --env-file .env -f orchestration/compose.yaml exec -T airflow-scheduler airflow dags list-runs --dag-id recsys_data_pipeline --output table
+sudo docker compose --env-file .env -f orchestration/compose.yaml exec -T airflow-scheduler airflow dags list-runs recsys_data_pipeline --output table
 ```
 
 The archive does not require Airflow services to run. If the stack is stopped, leave it stopped. If a run is active, wait for it to finish before archival/shutdown.
