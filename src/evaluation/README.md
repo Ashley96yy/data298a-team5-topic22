@@ -197,11 +197,37 @@ Add `--model "Model 1=..."` once its three seeds are evaluated; the command runs
 every committed comparison the inputs allow and lists the ones still missing.
 Results: `docs/project_notes/significance_20261122`.
 
+## Frozen G-Eval selection
+
+`judge_selection.py` fixes, before any explanation or profile is generated or
+scored, which test users the G-Eval and prototype checks use (amendment of
+2026-11-28). Three independent streams come from `SeedSequence(2026)`: 50
+prototype requests, 50 profile users, and 30 pilot users for trying the judge on
+validation-split outputs. Each scored set keeps 20 reserves in order, used only
+if a selected user has no profile or no output. The pilot set excludes every
+selected and reserve user. Only `user_idx` values are written, and the output
+folder is never overwritten.
+
+```sh
+python -B -m src.evaluation.judge_selection --processed data/processed \
+  --output docs/judge/frozen_selection_20261128
+```
+
+Selection: `docs/judge/frozen_selection_20261128/selection.json`.
+
+The script reads the manifest and `sequences.parquet` once each and parses the same
+bytes it checked, so a file replaced after the check cannot change the selection. The
+frozen record was drawn before that review change, so its `code_sha256` belongs to
+the earlier script (commit `2d57c8e`). Redrawing with the current script gives the same
+users and the same input hashes.
+
 ## Tests
 
 ```sh
 python -B -m unittest tests.test_evaluation -v
 python -B -m unittest tests.test_significance -v
+python -B -m unittest tests.test_failure_study -v
+python -B -m unittest tests.test_judge_selection -v
 ```
 
 Run in the pinned Python 3.11 / PyTorch 2.8.0 environment with
