@@ -6,7 +6,7 @@ model returns real recommendations (not a notebook, not hard-coded), and a data 
 ## What exists
 | Piece | Where | What it does |
 |---|---|---|
-| Recommender page | `app/Recommendations.py`, `src/serving/recommend.py` | Search products, build a history (or load a real user's history), get live top-k from the full 25,903-item catalog. Popularity and last-item Markov work with the baseline dependencies; the optional SASRec adapter registers a verified checkpoint. Model 1 remains a future adapter. |
+| Recommender page | `app/Recommendations.py`, `src/serving/recommend.py` | Search products, build a history (or load a real user's history), get live top-k from the full 25,903-item catalog. Popularity and last-item Markov work with the baseline dependencies; the optional SASRec adapter registers a verified checkpoint. A verified profile-distilled Model 1 student can also be registered, with or without item-text fusion. |
 | Pipeline monitor page | `app/pages/1_Pipeline_monitor.py`, `src/serving/monitor.py` | Shows the newest pipeline run: stage volumes, cleaning rules and rows removed, 5-core iterations, leakage and quality checks, notebook timings. Every value is read from run files. |
 | Pipeline runner | `pipeline/run_pipeline.py` | Runs notebooks 01 to 07 headlessly (they find their data folder through `RECSYS_BASE`, so no notebook is edited), writes a run record and `run_status.json`, stops at the first failure and records it. |
 | Cloud workflow | `.github/workflows/pipeline.yml` | Manual GitHub Actions trigger; review snippets skipped by default. Keeps the run record and execution log for seven days, including failures. No schedule is enabled. |
@@ -59,6 +59,47 @@ Download the original file from its shared run folder; do not commit weights,
 generated app artifacts or user histories to this branch. Baseline deployments
 keep using `app/requirements.txt`, without importing PyTorch.
 
+## Add the trained Model 1 student
+
+Use a trusted final `best.pt` produced by `src.training.train_model1`, with its
+independently recorded SHA-256. Both plain SASRec students and TextSASRec students
+are supported. The checkpoint must identify `purpose=model1_profile_distillation`
+and match the frozen catalog used to build the demo artifacts. Text embeddings
+are restored from the checkpoint itself. Profiles and an LLM are not needed for
+student inference, and starting the app does not train or evaluate a model.
+
+```sh
+pip install -r app/requirements-sasrec.txt
+export MODEL1_CHECKPOINT=/absolute/local/path/to/model1/best.pt
+export MODEL1_CHECKPOINT_SHA256=<independently-recorded-sha256>
+# Optional: an existing verified artifact directory outside this checkout.
+export DEMO_ARTIFACTS=/absolute/local/path/to/app/artifacts
+streamlit run app/Recommendations.py
+```
+
+Restart the app after changing configuration. Choose `model1`, load an example
+user or add products, and confirm the displayed method is `model1`. Empty history
+intentionally displays popularity. Do not substitute a Model 0 checkpoint or
+label a synthetic smoke checkpoint as a final trained model.
+
+### DAT-90 acceptance record (December 2, 2026)
+
+Code checks passed: 39 tests covering student training integration, baseline
+serving, both Model 1 architectures, frozen-data mismatch rejection, invalid text
+buffers, and a live Streamlit Model 1 selection/recommendation interaction. These
+Model 1 serving tests use tiny synthetic checkpoints; they establish behavior,
+not full-dataset performance or a hosted deployment. A further 21 baseline UI,
+recommendation and monitor checks passed using artifacts rebuilt from the local
+frozen dataset (25,903 items, 200 example histories).
+
+Before closing DAT-90, record the reviewed commit, final checkpoint Drive URI and
+independently recorded SHA-256, source manifest hash, hosted URL, and check time.
+At that URL, verify Model 1 selection, a nonempty history returning live products,
+exclusion of previously selected items, changing inputs, and the explicit
+popularity behavior for empty history. Keep histories and model weights outside
+Git. Attach the evidence to the issue. Final-checkpoint and hosted acceptance
+remain pending until these observations are recorded.
+
 ## First GitHub Actions run
 
 Both the demo runner and `.github/workflows/pipeline.yml` must be merged into the
@@ -82,7 +123,7 @@ the frozen training dataset or publish new serving artifacts.
 ## Deploy
 Hosted app: connect the private repository to a free host such as Streamlit Community Cloud, main file
 `app/Recommendations.py`, Python 3.11, requirements `app/requirements.txt` (check how the host chooses between the root and
-`app/` requirements files; the root one pulls in torch). Commit `app/artifacts/` for deployment (about 3 MB).
+`app/` requirements files; the root one pulls in torch). Provision verified `app/artifacts/` privately on the host (about 3 MB), or set `DEMO_ARTIFACTS`. Keep generated data and model weights out of Git.
 
 ## Tested, and not tested
 Tested: recommender logic and both pages with Streamlit's headless test runner; the pipeline runner with stand-in notebooks

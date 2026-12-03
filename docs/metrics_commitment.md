@@ -40,6 +40,11 @@ with attributes defined from data that exists (categories, brands, price tier, h
 - 2026-11-22: added three rows (Sneha) before any Model 1 test-split result exists: the paired significance test on per-user NDCG@10 with its comparisons and
   correction, retrieval Recall@10 and Recall@50 with the prototype checks for the RAG step, and G-Eval for generated text with its human agreement check. RAG and
   G-Eval were requested by the professor at Checkpoint 3. No existing row was changed.
+- 2026-11-28: G-Eval scoring method fixed before any real output is scored. The judge returns the four scores as one structured
+  JSON object and does not extract token probabilities, so the committed alternative is used: the mean of 20 samples per case
+  (temperature 0.7, top_p 1.0, seed 2026 plus the case position), with the judge, revision and rubric pinned in `configs/judge/`
+  (PR #22, profile relevance wording added in PR #33). The 50 prototype requests, the 50 profile users and a separate 30-user
+  pilot set are frozen in `docs/judge/frozen_selection_20261128/selection.json`. No metric was added or removed.
 - 2026-12-02 (post-hoc, written after the Model 1 test results were seen; Ruchika): no existing row was changed, and the seven committed comparisons stand as run
   (`results/significance_model1`, all significant after Holm). Two additions. (1) Which arm is "Model 1" in the committed comparisons: distillation plus item text, e5
   profiles, alpha 0.8, E1 = 7, seeds 42, 43 and 44. It was chosen on validation NDCG@10 (mean 0.05505, against 0.05477 for distillation alone) but this choice was not
