@@ -40,3 +40,17 @@ with attributes defined from data that exists (categories, brands, price tier, h
 - 2026-11-22: added three rows (Sneha) before any Model 1 test-split result exists: the paired significance test on per-user NDCG@10 with its comparisons and
   correction, retrieval Recall@10 and Recall@50 with the prototype checks for the RAG step, and G-Eval for generated text with its human agreement check. RAG and
   G-Eval were requested by the professor at Checkpoint 3. No existing row was changed.
+- 2026-12-02 (post-hoc, written after the Model 1 test results were seen; Ruchika): no existing row was changed, and the seven committed comparisons stand as run
+  (`results/significance_model1`, all significant after Holm). Two additions. (1) Which arm is "Model 1" in the committed comparisons: distillation plus item text, e5
+  profiles, alpha 0.8, E1 = 7, seeds 42, 43 and 44. It was chosen on validation NDCG@10 (mean 0.05505, against 0.05477 for distillation alone) but this choice was not
+  recorded in Git before the test split was scored; it also has the highest test NDCG@10 of the arms. (2) Four exploratory comparisons, labelled post-hoc because they were
+  decided after the test tables of all five arms (distilled e5, distilled MiniLM, distilled plus item text, centroid control, shuffled control) were seen: Model 1 against
+  distillation alone; distillation alone against the centroid control; distillation alone against the shuffled control; Model 1 against the centroid control. They use the
+  same test, intervals, seeds and per-user seed averaging as the committed row, with Holm correction over these four only, separate from the committed seven. Findings
+  from them are reported as post-hoc, never as confirmatory.
+- 2026-12-02 (post-hoc sensitivity analysis, scope declared before it is run; Ruchika): agreed with the team after the committed table was seen. The official Model 0 ran on a
+  Colab GPU and all Model 1 runs on a MacBook. Model 0 is retrained on that MacBook (MPS) with the frozen data, `configs/config.json`, grid index 7, Adam, seeds 42, 43 and 44
+  and the frozen evaluation protocol; the device and software versions are recorded in each run's metadata. Test is scored once per seed, and the paired test of Model 1 against
+  this Mac Model 0 is reported as a robustness row next to the committed table. The committed table, the official Model 0 and the existing Model 1 results are not replaced. A repeat
+  of the headline Model 1 arm on Colab is not planned. It would be run only if this check shows a meaningful discrepancy, defined now as: the Mac Model 0 mean test NDCG@10
+  differs from the official 0.0381 by more than 0.001, or Model 1 against the Mac Model 0 is no longer significant. Such a run would be declared in its own entry first.
