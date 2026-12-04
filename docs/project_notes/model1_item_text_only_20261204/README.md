@@ -3,7 +3,7 @@
 Written by: Ruchika Chaurasia
 
 **Status: exploratory and post hoc.** This arm was run after the Model 1 test results (PR #41) were known. It does not replace the reported Model 1 and was not
-used to choose any setting. It answers one question: how much of the Model 1 gain over Model 0 comes from the MiniLM item text alone, without LLM profiles.
+used to choose any setting. It answers one question: how much of the Model 1 gain over Model 0 comes from the MiniLM item text alone, without any profile distillation.
 
 ## What was run
 `src/training/train_item_text.py` (item-only entry point from PR #17, already on `main`). No code was changed. The model is `TextSASRec`: the Model 0 SASRec
@@ -37,16 +37,20 @@ Groups (NDCG@10): head 0.0626, mid 0.0128, tail 0.0062; short 0.0492, medium 0.0
 |---|---|---|
 | Model 0 | 0.0381 ± 0.0003 | |
 | Item text only (this arm) | 0.0427 ± 0.0002 | +0.0046 (+12%) |
-| Distillation only, e5 profiles | 0.0460 | +0.0079 (+21%) |
-| Full Model 1 (PCA, distillation plus item text) | 0.0464 | +0.0083 (+22%) |
 | Shuffled-profile control | 0.0376 | -0.0005 |
+| No-LLM centroid control (distillation, no LLM profiles) | 0.0458 | +0.0077 (+20%) |
+| Distillation only, LLM e5 profiles | 0.0460 | +0.0079 (+21%) |
+| Full Model 1 (distillation plus item text) | 0.0464 | +0.0083 (+22%) |
 
 ## Reading
-Item text alone gives a gain over Model 0 that is much larger than the seed spread (about 0.0002), but smaller than the gain from profile distillation.
-The two effects overlap: adding item text to distillation adds only 0.0004 (0.0460 to 0.0464), while adding distillation to item text adds 0.0037 (0.0427 to 0.0464).
-So most of the Model 1 improvement is attributable to the LLM-profile distillation, not to item text. This is a post hoc, three-seed comparison.
-The paired significance tests have not been run; they need the post-hoc option in `significance.py` (PR #39 and follow-up), so differences are descriptive.
-The earlier validation peak (epoch 5 here, epochs 10 to 11 in Model 1) may mean the profile signal slows overfitting; that is a hypothesis we did not test.
+Item text alone gives a gain over Model 0 that is much larger than the seed spread (about 0.0002), but smaller than the gain from the distillation setup.
+The no-LLM centroid control, which distils without any LLM-written profile, reaches 0.0458, almost the same as distillation from LLM profiles (0.0460).
+So the comparison supports a benefit from the distillation setup, but does not isolate it as LLM-specific: the LLM-specific increment is about 0.0002, small and not significance-tested.
+The shuffled-profile control (0.0376) shows only that the distillation targets have to belong to the right users.
+The effects of item text and distillation overlap: adding item text to distillation adds 0.0004 (0.0460 to 0.0464), while adding distillation to item text adds 0.0037 (0.0427 to 0.0464).
+All of this is a post hoc, three-seed comparison, and the paired significance tests have not been run; they need the post-hoc option in `significance.py`
+(PR #39 and follow-up), so differences are descriptive.
+The earlier validation peak (epoch 5 here, epochs 10 to 11 in Model 1) may mean distillation slows overfitting; that is a hypothesis we did not test.
 
 ## Reproduce
 ```
