@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import tempfile
 import unittest
@@ -14,6 +15,9 @@ from src.models.text_sasrec import load_text_checkpoint
 from src.models.distill import DistillLog
 from src.training.train_model1 import (build_targets, check_optimizer, make_schedule, synthetic_model1_smoke,
                                       targets_sha256, write_synthetic_profile)
+
+
+HAS_UMAP = importlib.util.find_spec('umap') is not None
 
 
 class ScheduleTests(unittest.TestCase):
@@ -59,6 +63,36 @@ class TargetTests(unittest.TestCase):
         self.assertEqual(targets_sha256(a), targets_sha256(b))
         self.assertNotEqual(targets_sha256(a), targets_sha256(c))
 
+    def test_unknown_reduction_is_rejected(self):
+        with self.assertRaises(ValueError):
+            build_targets(self.profile(), 40, 8, reduction='tsne')
+
+    @unittest.skipUnless(HAS_UMAP, 'umap-learn is not installed')
+    def test_umap_targets_have_the_hidden_size_cover_the_same_users_and_are_repeatable(self):
+        a, reducer = build_targets(self.profile(), 40, 4, reduction='umap', umap_seed=3)
+        b, _ = build_targets(self.profile(), 40, 4, reduction='umap', umap_seed=3)
+        c, _ = build_targets(self.profile(), 40, 4, reduction='umap', umap_seed=4)
+        self.assertEqual(tuple(a.values.shape), (40, 4))
+        self.assertEqual(int(a.valid.sum()), 30)
+        self.assertEqual(targets_sha256(a), targets_sha256(b))
+        self.assertNotEqual(targets_sha256(a), targets_sha256(c))
+        self.assertEqual(reducer.describe()['method'], 'umap_standardised')
+
+    @unittest.skipUnless(HAS_UMAP, 'umap-learn is not installed')
+    def test_umap_cache_gives_identical_targets_across_calls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / 'targets.npz'
+            a, _ = build_targets(self.profile(), 40, 4, reduction='umap', reduced_cache=cache)
+            b, _ = build_targets(self.profile(), 40, 4, reduction='umap', reduced_cache=cache)
+            self.assertEqual(targets_sha256(a), targets_sha256(b))
+            self.assertTrue(cache.exists())
+
+    @unittest.skipUnless(HAS_UMAP, 'umap-learn is not installed')
+    def test_umap_is_fit_on_the_selected_training_users_only(self):
+        targets, reducer = build_targets(self.profile(n=40), 40, 4, users=np.arange(20), reduction='umap')
+        self.assertEqual(int(targets.valid.sum()), 20)
+        self.assertEqual(reducer.model_.embedding_.shape[0], 20)
+
 
 class SmokeTests(unittest.TestCase):
     def test_synthetic_smoke_runs_end_to_end_and_records_provenance(self):
@@ -77,6 +111,25 @@ class SmokeTests(unittest.TestCase):
             self.assertEqual(log['alpha'].tolist()[:2], [0.6, 0.6])
             self.assertTrue((log['alpha'].iloc[2:] == 0.0).all())
             self.assertTrue((out / 'best.pt').exists())
+
+    def test_default_smoke_still_records_the_pca_reduction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            synthetic_model1_smoke(Path(tmp) / 'run')
+            meta = json.loads((Path(tmp) / 'run' / 'run_config.json').read_text())['metadata']
+            self.assertEqual(meta['reduction'], {'method': 'pca_standardised', 'n_components': 16,
+                                                 'fit_on': 'training users only'})
+
+    @unittest.skipUnless(HAS_UMAP, 'umap-learn is not installed')
+    def test_umap_smoke_runs_and_records_the_reduction_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'run'
+            summary = synthetic_model1_smoke(out, reduction='umap')
+            self.assertGreaterEqual(summary['best_epoch'], 3)
+            meta = json.loads((out / 'run_config.json').read_text())['metadata']
+            self.assertEqual(meta['reduction']['method'], 'umap_standardised')
+            self.assertEqual(meta['reduction']['n_components'], 16)
+            self.assertTrue(meta['reduction']['umap_learn_version'])
+            self.assertEqual(len(meta['reduced_targets_sha256']), 64)
 
 
 class ItemTextSmokeTests(unittest.TestCase):

@@ -25,7 +25,8 @@ import torch
 from src.data.verified_embeddings import load_verified_embeddings
 from src.data.profile_file import read_profile_file, write_profile_file
 from src.data.sequence_dataset import make_dataloaders
-from src.models.distill import DistillLog, DistillSchedule, PCAReducer, ProfileTargets, make_epoch_fn
+from src.models.distill import DistillLog, DistillSchedule, ProfileTargets, make_epoch_fn
+from src.models.reducers import make_reducer, reduce_with_cache
 from src.models.sasrec import SASRec
 from src.models.text_sasrec import TextSASRec
 from src.training.integration_check import digest, load_verified_data
@@ -55,8 +56,9 @@ def text_model_metadata(model, embedding_metadata):
             'projection_initialization': 'zeros', 'embedding_artifact': embedding_metadata}
 
 
-def build_targets(profile, n_users, n_components, users=None):
-    """PCA fit on the (training-user) profile embeddings only, then one frozen target row per user with a profile."""
+def build_targets(profile, n_users, n_components, users=None, reduction='pca', umap_seed=42, reduced_cache=None):
+    """PCA (default) or UMAP fit on the (training-user) profile embeddings only, then one frozen target row per user
+    with a profile."""
     user_idx, embeddings = profile['user_idx'], profile['embeddings']
     if user_idx.max() >= n_users:
         raise ValueError('profile file has a user_idx outside the dataset')
@@ -65,8 +67,12 @@ def build_targets(profile, n_users, n_components, users=None):
         user_idx, embeddings = user_idx[keep], embeddings[keep]
     if len(user_idx) == 0:
         raise ValueError('no profile rows for the selected training users')
-    reducer = PCAReducer(n_components).fit(embeddings)
-    targets = ProfileTargets.from_arrays(n_users, user_idx, reducer.transform(embeddings))
+    reducer = make_reducer(reduction, n_components, umap_seed)
+    if reduced_cache and reduction == 'umap':
+        reduced = reduce_with_cache(reducer, user_idx, embeddings, profile['sha256'], reduced_cache)
+    else:
+        reduced = reducer.fit_transform(embeddings)
+    targets = ProfileTargets.from_arrays(n_users, user_idx, reduced)
     return targets, reducer
 
 
@@ -77,14 +83,15 @@ def targets_sha256(targets):
     return h.hexdigest()
 
 
-def distill_metadata(profile, targets, schedule, n_components):
+def distill_metadata(profile, targets, schedule, n_components, reducer=None):
     return {
         'distill_schedule': asdict(schedule),
         'profile_file_sha256': profile['sha256'],
         'profile_source': profile['source'],
         'profile_rows': int(len(profile['user_idx'])),
         'users_with_target': int(targets.valid.sum()),
-        'reduction': {'method': 'pca_standardised', 'n_components': n_components, 'fit_on': 'training users only'},
+        'reduction': (reducer.describe() if reducer is not None else
+                      {'method': 'pca_standardised', 'n_components': n_components, 'fit_on': 'training users only'}),
         'reduced_targets_sha256': targets_sha256(targets),
         'distill_source_sha256': digest(ROOT / 'src/models/distill.py'),
         'train_model1_sha256': digest(Path(__file__).resolve()),
@@ -123,7 +130,8 @@ def write_synthetic_profile(path, n_users=40):
     write_profile_file(path, np.arange(n_users), np.random.default_rng(0).normal(size=(n_users, 24)), 'synthetic', True)
 
 
-def synthetic_model1_smoke(output_dir, *, fail_at_epoch=None, resume_from=None, profile_path=None, item_text=False):
+def synthetic_model1_smoke(output_dir, *, fail_at_epoch=None, resume_from=None, profile_path=None, item_text=False,
+                          reduction='pca'):
     """Plumbing check on a tiny synthetic fixture. Not Amazon data, not a research result.
 
     fail_at_epoch injects a validation failure at that epoch (to test interrupted runs); resume_from resumes a previous
@@ -171,11 +179,11 @@ def synthetic_model1_smoke(output_dir, *, fail_at_epoch=None, resume_from=None, 
             profile = read_profile_file(path, allow_synthetic=True)
     else:
         profile = read_profile_file(profile_path, allow_synthetic=True)
-    targets, _ = build_targets(profile, n_users, hidden)
+    targets, reducer = build_targets(profile, n_users, hidden, reduction=reduction)
     schedule = make_schedule(0.6, 2, 4)
     settings = TrainingSettings(epochs=4, patience=2, optimizer='Adam', learning_rate=0.001, weight_decay=0.0, seed=42)
     metadata = {'purpose': 'synthetic_smoke_only_not_Amazon_results', 'selection_split': 'val',
-                **distill_metadata(profile, targets, schedule, hidden)}
+                **distill_metadata(profile, targets, schedule, hidden, reducer)}
     if item_text:
         metadata.update(text_model_metadata(model, {'synthetic': True}))
     return run_distilled(model, loaders, validate, settings, output_dir, metadata, targets, schedule,
@@ -194,6 +202,11 @@ def main():
     parser.add_argument('--targets', help='Profile file (.npz), see src/data/profile_file.py')
     parser.add_argument('--alpha', type=float, help='weight of the distillation term in stage 1, in (0, 1]')
     parser.add_argument('--stage1-epochs', type=int)
+    parser.add_argument('--reducer', choices=['pca', 'umap'], default='pca',
+                        help='reduction of the profile embeddings to the hidden size (umap needs umap-learn)')
+    parser.add_argument('--umap-seed', type=int, default=42, help='random_state of the UMAP fit (targets only)')
+    parser.add_argument('--reduced-targets-cache', help='UMAP only: save the reduced targets here on the first run and reuse '
+                        'them on later runs, so all seeds train on identical targets (UMAP is not exactly repeatable)')
     parser.add_argument('--item-text-embeddings', help='Item-text embedding artifact directory: train a TextSASRec student')
     parser.add_argument('--no-beta', action='store_true', help='turn off the dynamic rescaling of the distillation term')
     parser.add_argument('--eval-batch-size', type=int, default=128)
@@ -228,7 +241,9 @@ def main():
         sequences = data['sequences'].iloc[:args.limit_train_users] if args.limit_train_users else data['sequences']
         users = data['sequences'].user_idx.iloc[:args.limit_val_users].to_numpy()
         profile = read_profile_file(args.targets)                       # synthetic profiles are refused here
-        targets, _ = build_targets(profile, data['n_users'], hyper['hidden_size'], users=sequences.user_idx.to_numpy())
+        targets, reducer = build_targets(profile, data['n_users'], hyper['hidden_size'],
+                                         users=sequences.user_idx.to_numpy(), reduction=args.reducer,
+                                         umap_seed=args.umap_seed, reduced_cache=args.reduced_targets_cache)
         embedding_metadata = None
         if args.item_text_embeddings:
             vectors, embedding_metadata = load_verified_embeddings(
@@ -247,7 +262,7 @@ def main():
                     'batch_size': training['batch_size'], 'train_users': len(sequences), 'validation_users': len(users),
                     'eval_batch_size': args.eval_batch_size, 'sliding_window': False,
                     'manifest_sha256': digest(Path(config['data']['processed_dir']) / 'manifest.json'),
-                    'verified_files': hashes, **distill_metadata(profile, targets, schedule, hyper['hidden_size']),
+                    'verified_files': hashes, **distill_metadata(profile, targets, schedule, hyper['hidden_size'], reducer),
                     **code_provenance()}
         if embedding_metadata is not None:
             metadata.update(text_model_metadata(model, embedding_metadata))
