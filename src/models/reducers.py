@@ -69,6 +69,15 @@ class UMAPReducer:
         self.fit_transform(X)
         return self
 
+    @staticmethod
+    def installed_version():
+        """Version of the umap-learn package installed now (what a fit made in this process would use)."""
+        try:
+            import umap
+        except ImportError as error:
+            raise ImportError('UMAP needs the umap-learn package: pip install -r requirements-umap.txt') from error
+        return str(umap.__version__)
+
     def transform(self, X):
         if self.model_ is None:
             raise RuntimeError('fit the reducer first')
@@ -101,6 +110,8 @@ def reduce_with_cache(reducer, user_idx, embeddings, profile_sha256, cache_path)
     PCA needs no cache: it is exact.
     """
     cache_path = Path(cache_path)
+    if cache_path.suffix != '.npz':  # np.savez appends .npz; check and write the same file name
+        cache_path = cache_path.with_name(cache_path.name + '.npz')
     key = {'profile_sha256': profile_sha256, **{k: v for k, v in reducer.describe().items() if k != 'umap_learn_version'}}
     key['n_users'] = int(len(user_idx))
     if cache_path.exists():
@@ -111,7 +122,11 @@ def reduce_with_cache(reducer, user_idx, embeddings, profile_sha256, cache_path)
                                  'delete it or use another path')
             if not np.array_equal(saved['user_idx'], user_idx):
                 raise ValueError(f'targets cache {cache_path} covers different users')
-            reducer.version_ = str(saved['umap_learn_version'])
+            saved_version, installed = str(saved['umap_learn_version']), reducer.installed_version()
+            if saved_version != installed:
+                raise ValueError(f'targets cache {cache_path} was made with umap-learn {saved_version} but {installed} is '
+                                 'installed; install the same version or delete the cache and refit')
+            reducer.version_ = saved_version
             return saved['values'].astype(np.float32)
     values = reducer.fit_transform(embeddings)
     cache_path.parent.mkdir(parents=True, exist_ok=True)

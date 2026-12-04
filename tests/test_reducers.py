@@ -112,6 +112,21 @@ class TargetsCacheTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reduce_with_cache(UMAPReducer(3, seed=1), self.users[:-1], self.X[:-1], 'sha-a', self.path)
 
+    def test_cache_made_with_another_umap_version_is_refused(self):
+        reduce_with_cache(UMAPReducer(3, seed=1), self.users, self.X, 'sha-a', self.path)
+        with mock.patch.object(UMAPReducer, 'installed_version', return_value='0.0.0'):
+            with self.assertRaises(ValueError) as caught:
+                reduce_with_cache(UMAPReducer(3, seed=1), self.users, self.X, 'sha-a', self.path)
+        self.assertIn('0.0.0', str(caught.exception))
+
+    def test_cache_path_without_npz_suffix_is_found_on_the_next_run(self):
+        bare = Path(self.dir.name) / 'sub' / 'umap_targets'
+        first = reduce_with_cache(UMAPReducer(3, seed=1), self.users, self.X, 'sha-a', bare)
+        self.assertTrue(bare.with_name('umap_targets.npz').exists())
+        with mock.patch.object(UMAPReducer, 'fit_transform', side_effect=AssertionError('refit')):
+            second = reduce_with_cache(UMAPReducer(3, seed=1), self.users, self.X, 'sha-a', bare)
+        self.assertTrue(np.array_equal(first, second))
+
 
 if __name__ == '__main__':
     unittest.main()
