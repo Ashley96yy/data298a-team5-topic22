@@ -197,6 +197,32 @@ Add `--model "Model 1=..."` once its three seeds are evaluated; the command runs
 every committed comparison the inputs allow and lists the ones still missing.
 Results: `docs/project_notes/significance_20261122`.
 
+`--set posthoc` runs the four exploratory comparisons of the post-hoc entry of
+2026-12-02 in `docs/metrics_commitment.md`: Model 1 against distillation only,
+distillation only against the centroid and shuffled controls, and Model 1 against
+the centroid control. It needs exactly those four models (no baselines), so the Holm
+correction always covers the same four comparisons, separate from the committed
+seven. The output is labelled exploratory and post-hoc.
+
+```sh
+python -B -m src.evaluation.significance compare --set posthoc \
+  --model "Model 1=<3 run dirs>" --model "Distillation only=<3 run dirs>" \
+  --model "Centroid control=<3 run dirs>" --model "Shuffled control=<3 run dirs>" \
+  --output results/significance/posthoc
+```
+
+`--set posthoc2` runs the second post-hoc set, declared in the entry of 2026-12-04:
+Model 1 with UMAP targets against Model 1, and item-text-only SASRec against the
+official Model 0. It needs exactly those four models, with Holm correction over the
+two comparisons only.
+
+```sh
+python -B -m src.evaluation.significance compare --set posthoc2 \
+  --model "Model 1 UMAP=<3 run dirs>" --model "Model 1=<3 run dirs>" \
+  --model "Item text only=<3 run dirs>" --model "Model 0=<3 official run dirs>" \
+  --output results/significance/posthoc2
+```
+
 ## Frozen G-Eval selection
 
 `judge_selection.py` fixes, before any explanation or profile is generated or
