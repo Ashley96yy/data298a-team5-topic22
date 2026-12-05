@@ -1,32 +1,122 @@
-# DATA 298A Team 5 — Topic 22
+# DATA 298A Team 5, Topic 22: Personalization and Recommendation Under Privacy Constraints
 
-This repository contains the code, data inspection workflow, documentation, and evaluation results for Team 5's Topic 22 project.
+San José State University, DATA 298A (Fall 2026). Team: Yuyao Ding, Disha Rawat, Abhinita Sanabada, Sneha Tumkur Narendra, Ruchika Chaurasia.
 
-## Repository Structure
+This repository holds the code, frozen-data checks, run records and evaluation results for the first half of a two-semester project. The question for 298A is whether
+LLM-written user knowledge, used only at training time, improves a compact sequential recommender, and how much of that gain survives proper controls.
+The privacy models (federated, on-device, differentially private) are planned for DATA 298B.
+
+## Status (December 2026)
+
+| Part | State |
+|---|---|
+| Frozen dataset, leakage checks, SHA-256 manifest | Done |
+| Model 0: SASRec baseline, grid search, three-seed test evaluation, reference baselines | Done |
+| Model 1: SASRec with LLM-profile distillation and item-text fusion, controls, significance tests | Done |
+| Exploratory arms: UMAP reduction, item-text-only SASRec | Done (post hoc, descriptive) |
+| Airflow pipeline, DuckDB warehouse, EC2 validation | Done; the S3 archive of the Airflow refresh is not yet verified (see `docs/deployment_readiness.md`) |
+| Basic guardrails and adversarial tests | Done |
+| Streamlit demo | Runs locally; no hosted URL or browser acceptance is recorded |
+| Multi-agent prototype | Design only (see the final report) |
+| Models 2, 3, 4, four-LLM comparison, full guardrails | DATA 298B |
+
+## Data
+
+Amazon Reviews 2023, Skin Care subset: 56,017 users, 25,903 items, 501,399 interactions, one frozen train, validation and test split.
+Manifest SHA-256: `e4b7801c0d9ea27d0b39a6af253ac154d6f4a7181d8a7c1dc31d651a050af0e5`. Every training and evaluation script checks its inputs against this manifest.
+The data, checkpoints and per-user ranks are not in Git; the access details are in Appendix A of the final report.
+
+## Main results (test split, NDCG@10, mean over seeds 42, 43, 44)
+
+| Model | NDCG@10 |
+|---|---|
+| Popularity, last-item Markov, item-kNN (reference baselines) | 0.0131, 0.0274, 0.0204 |
+| Model 0: SASRec | 0.0381 ± 0.0003 |
+| Shuffled-profile control | 0.0376 ± 0.0008 |
+| No-LLM centroid control | 0.0458 ± 0.0003 |
+| Distillation from LLM profiles, no item text | 0.0460 ± 0.0001 |
+| **Model 1: distillation plus item text** | **0.0464 ± 0.0002** |
+| Item text only, no distillation (exploratory) | 0.0427 ± 0.0002 |
+| Model 1 with UMAP instead of PCA (exploratory) | 0.0410 ± 0.0004 |
+
+Model 1 against Model 0: +0.0083 NDCG@10, 95% CI [+0.0075, +0.0090], Holm-adjusted p = 0.0007 (committed paired test).
+The reading of the controls is narrower than the headline: most of the gain comes from distilling toward a smooth, user-specific target, including a no-LLM centroid target.
+The LLM-specific increment (about +0.0002) and the item-text increment are post hoc and have not been significance-tested. Which arm is called "Model 1" was recorded after the
+test split was scored (see the amendment log in `docs/metrics_commitment.md`), so all arms are reported together.
+Full tables: `docs/project_notes/model1_final_20261202/`, `.../model1_umap_20261203/`, `.../model1_item_text_only_20261204/`.
+
+## Repository layout
 
 ```text
-.
-├── README.md
-├── requirements.txt
-├── .gitignore
-├── data/
-│   ├── README.md
-│   └── inspect_movielens.ipynb
-├── src/
-│   ├── data/
-│   ├── models/
-│   └── evaluation/
-├── notebooks/
-├── configs/
-├── docs/
-│   ├── literature/
-│   └── project_notes/
-└── results/
-    └── README.md
+src/data/         dataset loading, item-text embeddings, profile file format, centroid profiles
+src/baselines/    popularity, last-item Markov and item-kNN reference baselines
+src/models/       SASRec, TextSASRec, distillation module, PCA and UMAP reducers
+src/training/     Model 0 grid search, Model 1 training, item-text-only training
+src/evaluation/   multi-seed test evaluation, significance tests, cold start, failure study, G-Eval judge tools
+src/serving/      recommender and pipeline monitor used by the demo
+src/guardrails/   request validation and output rules
+src/retrieval/    product search index for the prototype design
+src/warehouse/    DuckDB warehouse loader and quality checks
+app/              Streamlit demo (recommender page, pipeline monitor)
+orchestration/    Airflow and Docker Compose pipeline (see orchestration/README.md)
+pipeline/         headless runner for the seven data-preparation notebooks
+notebooks/        data preparation (01-07) and model experiments (08 onwards)
+configs/          frozen training and evaluation configuration
+docs/             specifications, metrics commitment, run records, literature
+tests/            unit tests
 ```
 
-Project details, setup instructions, and evaluation procedures will be added as the Topic 22 scope is finalized.
+## Setup
 
-## Local Airflow pipeline
+Python 3.11.13 is pinned in `.python-version`; the final runs were produced with Python 3.11.18 and torch 2.8.0.
 
-See [Docker setup, quality checks and loader paths](orchestration/README.md).
+```sh
+pip install -r requirements.txt
+pip install -r requirements-item-text.txt   # optional: encoder dependencies for item-text embeddings
+pip install -r requirements-umap.txt        # optional: only for --reducer umap
+python -m unittest discover tests           # 443 tests, 2 skipped, when this README was written
+```
+
+## Reproducing the results
+
+Training and scoring scripts refuse runs that differ from the frozen data, the team configuration or the committed protocol. Model selection uses validation NDCG@10 only;
+the test split is scored once per seed.
+
+```sh
+# Model 0 (grid index 7, seeds 42 43 44) and test scoring
+python -B -m src.evaluation.multi_seed train --runs-dir <new folder> --seeds 42 43 44 \
+    --config configs/config.json --grid-index 7 --optimizer Adam --device <cpu|cuda|mps>
+python -B -m src.evaluation.multi_seed evaluate --device <cpu|cuda|mps> --config configs/config.json \
+    --grid-index 7 --label <arm> --run-dirs <seed 42 43 44 folders> --output-dir <new folder>
+
+# Paired significance tests
+python -B -m src.evaluation.significance compare --model "Model 0=<3 run folders>" \
+    --model "Model 1=<3 run folders>" --baseline-ranks <baseline folder> --output <new folder>
+```
+
+Model 1 training (profiles, distillation schedule, item-text fusion, UMAP option) is described in `docs/model1_training.md` and `docs/item_text_fusion.md`;
+the exact commands and settings of each reported run are in the run records under `docs/project_notes/`.
+Official Model 0 ran on a Colab GPU; all Model 1 runs and the Mac Model 0 sensitivity check ran on a MacBook (MPS). LLM profiles for all 56,017 users were generated on an RTX 4090
+with Qwen3.5-9B.
+
+## Demo and pipeline
+
+- Local demo: see `docs/demo.md` (Streamlit app with live recommendations and a pipeline monitor).
+- Data pipeline: seven notebooks as ordered Airflow tasks with quality gates; see `orchestration/README.md`.
+- Deployment status and open items: `docs/deployment_readiness.md`.
+
+## Key documents
+
+| Document | Contents |
+|---|---|
+| `docs/metrics_commitment.md` | Metrics and tests committed before the runs, and the dated amendment log |
+| `docs/model1_spec.md` | Model 1 specification, leakage rules, ablation ladder |
+| `docs/baselines/` | Reference baseline results |
+| `docs/project_notes/` | One folder per experiment: README, run summaries, test tables |
+| `docs/literature/` | Literature survey and benchmark notes |
+| `ProjectReport/` | The IEEE final report (T5.A7) |
+
+## Limitations
+
+One dataset, one split, three seeds. Cold-start and failure analysis were run for Model 0 only. Several comparisons between Model 1 arms are post hoc and untested.
+The multi-agent prototype and Models 2 to 4 are designs only. The scheduled refresh archive on S3 and the hosted demo are not verified.
