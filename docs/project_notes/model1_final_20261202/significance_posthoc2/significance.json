@@ -1,0 +1,184 @@
+{
+  "set": "posthoc2",
+  "commitment": "docs/metrics_commitment.md, post-hoc entry of 2026-12-04 (exploratory, not confirmatory)",
+  "settings": {
+    "metric": "NDCG@10",
+    "test": "two-sided paired randomization (sign-flip)",
+    "permutations": 10000,
+    "bootstrap_resamples": 10000,
+    "seed": 2026,
+    "alpha": 0.05,
+    "correction": "Holm, across these two post-hoc comparisons only, separate from the committed seven and from the 2026-12-02 set",
+    "seed_averaging": "per-user mean over seeds 42, 43 and 44",
+    "n_users": 56017
+  },
+  "comparisons": [
+    {
+      "a": "Model 1 UMAP",
+      "b": "Model 1",
+      "metric": "NDCG@10",
+      "mean_a": 0.04097679606307191,
+      "mean_b": 0.04637772652606178,
+      "difference": -0.00540093046298987,
+      "relative_change": -0.11645526565332691,
+      "ci95": [
+        -0.006051861063503662,
+        -0.004728501993542927
+      ],
+      "p_value": 9.999000099990002e-05,
+      "secondary": {
+        "Recall@10": {
+          "mean_a": 0.07082968860643495,
+          "mean_b": 0.07883321134655549,
+          "difference": -0.00800352274012056,
+          "ci95": [
+            -0.009151983624018898,
+            -0.006855061856222218
+          ]
+        },
+        "MRR": {
+          "mean_a": 0.037268104078953444,
+          "mean_b": 0.04228518897104468,
+          "difference": -0.00501708489209123,
+          "ci95": [
+            -0.0056186663500660886,
+            -0.004412435925516942
+          ]
+        }
+      },
+      "p_holm": 0.00019998000199980003,
+      "significant": true
+    },
+    {
+      "a": "Item text only",
+      "b": "Model 0",
+      "metric": "NDCG@10",
+      "mean_a": 0.042653689081001374,
+      "mean_b": 0.038115101173139904,
+      "difference": 0.0045385879078614555,
+      "relative_change": 0.11907584574535628,
+      "ci95": [
+        0.003951766235054779,
+        0.00512131290143813
+      ],
+      "p_value": 9.999000099990002e-05,
+      "secondary": {
+        "Recall@10": {
+          "mean_a": 0.07324562186479103,
+          "mean_b": 0.06484936120582442,
+          "difference": 0.008396260658966623,
+          "ci95": [
+            0.007343008967515813,
+            0.009443561775889462
+          ]
+        },
+        "MRR": {
+          "mean_a": 0.0389736638124058,
+          "mean_b": 0.03500620467793073,
+          "difference": 0.003967459134475074,
+          "ci95": [
+            0.0034354123099939304,
+            0.004488719253613876
+          ]
+        }
+      },
+      "p_holm": 0.00019998000199980003,
+      "significant": true
+    }
+  ],
+  "not_yet_available": [],
+  "sources": {
+    "Model 1 UMAP": {
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "files": {
+        "42": {
+          "ranks_sha256": "cb4bc16589ee5f32548dd4510ff98bfbea3a7e7dcb483ba9c6b580ea9dc59c79",
+          "record_sha256": "5b8d36bf4555a5231d148c1036352d563bf6b2c72db86eac955e612a82eddb1c"
+        },
+        "43": {
+          "ranks_sha256": "d6f72424c183296b5816b08e25de9cf14fd8ac8f841a04d4f414e87c953b9a8e",
+          "record_sha256": "69baaf2f194e4f431a983afbd0b01a6157f9dda53583cf6dc0a05703a49a49b4"
+        },
+        "44": {
+          "ranks_sha256": "1547defe3b1efd103dff9620ad8ee802d3f9c1e4c85eff256d8a0d83a30f5445",
+          "record_sha256": "db11c56db6f04c9761fe4b22eff01aa8c2a69f31d905611bc514e3aca3dee061"
+        }
+      }
+    },
+    "Model 1": {
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "files": {
+        "42": {
+          "ranks_sha256": "ad3db23b3f4256ba62b65e7af2fef976cdffe1a8baf39f4ad19c13f855abe2b7",
+          "record_sha256": "3574f4c01365400238861e17d0417ad9cea9371e9dfeca74d82fbd7f9b2aaf41"
+        },
+        "43": {
+          "ranks_sha256": "a4412e6204807be250427eb178ff500dec3da7fdfb5628a93e872a0ac28d20fe",
+          "record_sha256": "f976ec28b8228944f3f0c47c000c2b1e94c1062f7528cb574e93a21868d51d77"
+        },
+        "44": {
+          "ranks_sha256": "d91a943609ef8aee415e72fa73d9b2abbdbf768cf6bc219e0a31120395e8a938",
+          "record_sha256": "043f16f202c36dcf50b615900c08fd977c2a21bbf5d62d825dc4d88331330977"
+        }
+      }
+    },
+    "Item text only": {
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "files": {
+        "42": {
+          "ranks_sha256": "9b44b0eeb24d8437a608450da78f8f14b89cae9b76dc3006d8db0ba5cc66795e",
+          "record_sha256": "f000f85657aa077374696c7ae800a974b827d510b92695106873d1099fd3621f"
+        },
+        "43": {
+          "ranks_sha256": "a16eee48aa740a67264913bdf21f65d858d8a7feae70ec2fa78a41de7e107661",
+          "record_sha256": "70821a9111f7836935033073972b6cc7318580d812682e572697605e4b7f4a5c"
+        },
+        "44": {
+          "ranks_sha256": "c0e791508738c269fed900e704bae9edd1d508b4a2f86085983da5d04789a35c",
+          "record_sha256": "2e66edb8e962ed71eda48f3204f80c76c0c7318919d3631f83e57924543e1d64"
+        }
+      }
+    },
+    "Model 0": {
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "files": {
+        "42": {
+          "ranks_sha256": "7e8d46d7e67c729c92ea17f2b58eb9c7eade89d9af36f03133769706b5a24dd8",
+          "record_sha256": "041c7fcd1162d27bc12a65881a5db5b61030d6a06814f66b28da90c84c5c6902"
+        },
+        "43": {
+          "ranks_sha256": "9f82a22709f945b6c4c212029855ea65d45f88d5fa00f0cc93fd40093b75e7f8",
+          "record_sha256": "9db4238f45d1916fd058f6e4a07f07111e2712f48e7bd5eefad3ca6a17c8af8b"
+        },
+        "44": {
+          "ranks_sha256": "33a6826316bacd72381e8ec3f9041f0a18217980a4cb5e93ed96b2fde0ced822",
+          "record_sha256": "1266bbbef51c5ebc0b193d94409e33a7359c0eb8d491329156b8b5a2fe038d10"
+        }
+      }
+    }
+  },
+  "code_sha256": "11f98f3bf2ede9226875e5c01a28a48bc169964746209833fceff07e3c20bad6",
+  "versions": {
+    "python": "3.11.18",
+    "numpy": "2.2.6",
+    "scipy": "1.17.1",
+    "pandas": "2.3.2"
+  },
+  "created_utc": "2026-12-05T23:03:57+00:00"
+}
