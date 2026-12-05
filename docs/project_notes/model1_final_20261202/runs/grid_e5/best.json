@@ -1,0 +1,7 @@
+{
+  "alpha": 0.8,
+  "beta": "beta",
+  "stage1_epochs": 7,
+  "run": "a0.8_beta_e7_s42",
+  "val_ndcg10": 0.05483222136472297
+}
