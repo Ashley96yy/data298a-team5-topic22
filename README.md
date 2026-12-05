@@ -14,9 +14,9 @@ The privacy models (federated, on-device, differentially private) are planned fo
 | Model 0: SASRec baseline, grid search, three-seed test evaluation, reference baselines | Done |
 | Model 1: SASRec with LLM-profile distillation and item-text fusion, controls, significance tests | Done |
 | Exploratory arms: UMAP reduction, item-text-only SASRec | Done (post hoc, descriptive) |
-| Airflow pipeline, DuckDB warehouse, EC2 validation | Done; the S3 archive of the Airflow refresh is not yet verified (see `docs/deployment_readiness.md`) |
+| Airflow pipeline, DuckDB warehouse, EC2 validation | Done; existing refresh archived to S3 with verified download, SHA-256 and byte comparison on Dec 4 (see `docs/deployment_readiness.md`) |
 | Basic guardrails and adversarial tests | Done |
-| Streamlit demo | Runs locally; no hosted URL or browser acceptance is recorded |
+| Streamlit demo | EC2-hosted distilled Model 1 accepted on Dec 4, including Ashley’s independent browser recheck; access is on demand |
 | Multi-agent prototype | Design only (see the final report) |
 | Models 2, 3, 4, four-LLM comparison, full guardrails | DATA 298B |
 
@@ -119,4 +119,4 @@ with Qwen3.5-9B.
 ## Limitations
 
 One dataset, one split, three seeds. Cold-start and failure analysis were run for Model 0 only. Several comparisons between Model 1 arms are post hoc and untested.
-The multi-agent prototype and Models 2 to 4 are designs only. The scheduled refresh archive on S3 and the hosted demo are not verified.
+The multi-agent prototype and Models 2 to 4 are designs only. The existing refresh archive has verified S3 readback, and the hosted Model 1 demo passed independent acceptance. Recurring scheduling and a forced-failure alert test are not established; the EC2 demo is on demand, not an always-on service.
