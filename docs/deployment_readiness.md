@@ -1,47 +1,100 @@
-# Demo deployment preparation
+# Deployment evidence and serving acceptance
 
 Written by: Abhinita Sanabada
 
-Status updated November 25, 2026 (Pacific time).
+Status updated December 4, 2026 (Pacific time).
 
-The demo was verified locally with popularity, Markov and the original Model 0
-seed-42 checkpoint. On November 10, 2026, all **30 existing serving and UI tests
-passed with zero skips**, including the real-checkpoint Streamlit AppTest.
-This verifies local behavior; no hosted deployment or browser-session acceptance
-is claimed. The frozen artifacts and checkpoint were downloaded and checked,
-not retrained or re-evaluated as a benchmark.
+The EC2-hosted distilled Model 1 demo passed functional checks and an independent
+hosted recheck by Ashley (Yuyao Ding) on December 4. The existing successful
+Airflow refresh was archived to S3 and downloaded again with matching SHA-256
+and bytes. These results supersede the November 25 pending-deployment notes.
+No ETL, training, or benchmark evaluation was rerun for this acceptance.
 
-## AWS deployment status
+## AWS pipeline and archive
 
-The team AWS account and pipeline host are now configured. The following results
-come from the operator's Session Manager output and shutdown confirmation;
-this documentation update did not start EC2 or independently query AWS.
+- Frozen data: 22 files verified against manifest SHA-256
+  `e4b7801c0d9ea27d0b39a6af253ac154d6f4a7181d8a7c1dc31d651a050af0e5`.
+- DuckDB: 13 source tables and 42 quality checks; warehouse files were uploaded
+  to `s3://data298-team5-artifacts-2026/warehouse/aws_run_001/` and downloaded
+  for byte comparison. See [the warehouse runbook](../scripts/aws/README.md).
+- Airflow: the existing run `20250101T000000Z-f7967ea9acc385e0` completed
+  November 25, 03:24–03:33 UTC. All nine tasks succeeded; the saved record and
+  hosted monitor showed seven notebook steps and 12 leakage checks passing.
+  See [the run record](deployment/aws_airflow.md).
+- Refresh scope: `skip_reviews=true`; this metadata/ratings refresh remains
+  separate from the approved frozen model experiment.
+- December 4 archive: 68 files. The uploader reported PASS after S3 download,
+  SHA-256 verification and byte comparison. The receipt timestamp is
+  `2026-12-04T21:33:08.710492+00:00` (1:33 PM Pacific).
 
-- **Frozen data and warehouse:** all 22 dataset files and the pinned manifest
-  were verified. The DuckDB 1.4.3 load passed 42 quality checks. The database,
-  JSON quality report and CSV checks were uploaded to
-  `s3://data298-team5-artifacts-2026/warehouse/aws_run_001/` and downloaded
-  again for byte-for-byte comparison. See the
-  [AWS dataset and warehouse runbook](../scripts/aws/README.md).
-- **Airflow:** all nine tasks, including `quality_gate` and
-  `publish_run_record`, succeeded on November 24, 2026, 19:24–19:33 Pacific
-  (November 25, 03:24–03:33 UTC). See the
-  [deployment record](deployment/aws_airflow.md) for the run ID and task evidence.
-  This metadata/ratings refresh used `skip_reviews=True`; it does not replace
-  the approved frozen dataset or the original Model 0 evaluation inputs.
-- **Shutdown:** the DAG was confirmed paused after all tasks succeeded. The
-  operator confirmed EC2 was stopped on November 25. Leave it stopped until
-  the next planned deployment task.
-- **Still pending:** a verified S3 archive of the Airflow refresh outputs has
-  not been recorded. The earlier warehouse S3 verification covers only the
-  three warehouse outputs, not this new refresh. Archive the refresh and verify
-  readback at the next planned EC2 session using the Airflow runbook.
+Archive URI:
 
-This completes the recorded warehouse and Airflow validation, but does not
-establish a hosted Streamlit demo or Model 1 serving deployment. No hosted demo
-URL or browser acceptance result is recorded.
+```text
+s3://data298-team5-artifacts-2026/refresh-runs/backup-045269f6-dc78-45f6-b9ec-d5be09474107/refresh.tar.gz
+```
 
-## Prepared local files
+Archive SHA-256:
+
+```text
+2fb21c4aca8d45f0d745b7055838200b514a810d4a6935d89d2ab159873793eb
+```
+
+The operator's receipt was saved on EC2 as
+`/home/ssm-user/airflow-refresh-backup-20261204.tar.gz.045269f6-dc78-45f6-b9ec-d5be09474107.verified.json`.
+Its verification field states: “S3 download SHA-256 and byte comparison match local archive”.
+The receipt screenshot is reproduced in Appendix D of T5.A7.docx. This is real
+AWS readback evidence, separate from the helper's synthetic tests and from its
+pre-upload `s3_verified:false` output.
+
+[DAT-89 completion](https://linear.app/data298ateam5/issue/DAT-89/deploy-the-pipeline-on-aws#comment-65353eb5)
+and [DAT-120](https://linear.app/data298ateam5/issue/DAT-120/fix-review-findings-on-pr-37-airflow-refresh-archive)
+record this completed scope.
+
+## Hosted Model 1 acceptance
+
+- Deployed code: `ad76ca945bde05790196a22b77b0c012e8f7c9a0`.
+- Runtime: Python 3.11, CPU PyTorch 2.8.0, Docker, Streamlit on port 8501.
+- Checkpoint: `distilled_text_e5_s43/best.pt`, SHA-256
+  `fb02f5390d02f0ecc003c560783f5452af393865be2bc0249eeb558750f24f5b`.
+- Docker image: `sha256:d066038ec081b778a52c099513ee9dc421ad2b3d83fb3a63b427285e418d5c62`.
+- Operator checks: ten recommendations for a four-item history; adding a product
+  updated the ranking and excluded the selected product; five/ten result counts
+  worked; clearing history selected the popularity fallback.
+- Independent hosted recheck: Ashley confirmed ten recommendations, history
+  increasing from five to six after adding an item, updated rankings excluding
+  that item, and the empty-history popularity fallback. The Pipeline Monitor
+  showed the November 25 run PASS, seven notebook steps, 12 leakage checks and
+  501,399 interactions.
+
+Evidence: [operator acceptance](https://linear.app/data298ateam5/issue/DAT-90/complete-model-1-integration-and-serving#comment-06fc80b0)
+and [Ashley’s independent acceptance](https://linear.app/data298ateam5/issue/DAT-90/complete-model-1-integration-and-serving#comment-a525e273).
+
+The latest address observed during the December 4 access check was
+`http://18.220.11.87:8501`. This is a historical, on-demand EC2 address, not a
+permanent endpoint. Access is restricted by source IP and the address can change
+after a stop/start. Request the current address and access from Abhinita before
+reviewing. These functional checks do not establish latency or ranking accuracy.
+
+### Serving scope
+
+DAT-90 covers the verified distilled Model 1 student from PR #38 and item-text
+fusion from PR #17. Qwen-generated profiles are training-time inputs; serving
+restores the trained student checkpoint and does not call a live Qwen endpoint.
+The earlier Qwen-endpoint wording is superseded for this ticket. The multi-agent
+prototype remains design-only for 298A; live agent/LLM serving is not claimed.
+
+### Shutdown and scheduling limits
+
+Airflow Compose showed no running services during the December 4 archival
+session. The November 25 record documents a paused DAG and stopped instance at
+that time. A new final EC2 stopped-state capture after the December 4 hosted
+recheck has not been independently verified here. Recurring scheduling and a
+forced-failure alert test are not established by this acceptance record.
+
+For current Model 1 provisioning see [the demo instructions](demo.md). The
+following historical Model 0 instructions remain for reproducibility.
+
+## Historical Model 0 local setup (November 10)
 
 The paths below are relative to the repository root of the prepared local
 checkout; a fresh Git clone does not contain these ignored artifacts.
@@ -101,21 +154,6 @@ requirements needs its install behavior checked: selecting the baseline-only
 requirements file will not prepare SASRec. Host-specific artifact delivery and
 access must be configured for the chosen demo host. The existing EC2 pipeline
 deployment does not install or publish this Streamlit service automatically.
-
-## Decisions needed before publishing
-
-1. Confirm whether the demo will use the existing team AWS account and EC2 host
-   or another host, and name the person responsible for deploying the demo.
-2. Confirm the team-approved audience and permission to publish the chosen
-   product data and example histories. Earlier demo instructions assumed a
-   private repository; do not treat repository visibility as permission to
-   publish data.
-3. Choose how the host receives the ignored artifact files and checkpoint.
-4. Deploy, capture the actual URL, and test product selection, real-user loading,
-   model selection, ten recommendations, and the pipeline monitor on that host.
-
-The monitor reads saved run records. A successful Airflow or GitHub Actions run
-does not by itself deploy the app or automatically refresh its serving data.
 
 ## Verification evidence
 
