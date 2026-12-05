@@ -40,7 +40,7 @@ Coverage@10 0.4952, ILD@10 0.2688. The tables are in `test_arm/`.
 ## Reading
 With these settings UMAP targets gave about 12% lower test NDCG@10 than PCA targets (0.0410 against 0.0464) and about 8% higher than Model 0, on validation and test alike.
 We kept PCA. This does not show that UMAP is worse in general: the settings are ours and untuned, and 128 components is high for UMAP.
-The paired significance test against the PCA arm has not been run; it needs the post-hoc option in `significance.py` (PR #39 and follow-up).
+The paired significance test against the PCA arm has not been run; it needs a post-hoc option in `significance.py`, because the committed comparison list does not include this pair.
 
 ## Reproduce
 ```
