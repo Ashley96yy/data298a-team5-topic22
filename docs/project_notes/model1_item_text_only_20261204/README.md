@@ -48,8 +48,8 @@ The no-LLM centroid control, which distils without any LLM-written profile, reac
 So the comparison supports a benefit from the distillation setup, but does not isolate it as LLM-specific: the LLM-specific increment is about 0.0002, small and not significance-tested.
 The shuffled-profile control (0.0376) shows only that the distillation targets have to belong to the right users.
 The effects of item text and distillation overlap: adding item text to distillation adds 0.0004 (0.0460 to 0.0464), while adding distillation to item text adds 0.0037 (0.0427 to 0.0464).
-All of this is a post hoc, three-seed comparison, and the paired significance tests have not been run; they need the post-hoc option in `significance.py`
-(PR #39 and follow-up), so differences are descriptive.
+All of this is a post hoc, three-seed comparison, and the paired significance tests have not been run; the committed comparison list in `significance.py`
+does not include these pairs, so differences are descriptive.
 The earlier validation peak (epoch 5 here, epochs 10 to 11 in Model 1) may mean distillation slows overfitting; that is a hypothesis we did not test.
 
 ## Reproduce
