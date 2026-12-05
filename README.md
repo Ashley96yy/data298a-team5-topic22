@@ -82,17 +82,33 @@ python -m unittest discover tests           # 443 tests, 2 skipped, when this RE
 Training and scoring scripts refuse runs that differ from the frozen data, the team configuration or the committed protocol. Model selection uses validation NDCG@10 only;
 the test split is scored once per seed.
 
-```sh
-# Model 0 (grid index 7, seeds 42 43 44) and test scoring
-python -B -m src.evaluation.multi_seed train --runs-dir <new folder> --seeds 42 43 44 \
-    --config configs/config.json --grid-index 7 --optimizer Adam --device <cpu|cuda|mps>
-python -B -m src.evaluation.multi_seed evaluate --device <cpu|cuda|mps> --config configs/config.json \
-    --grid-index 7 --label <arm> --run-dirs <seed 42 43 44 folders> --output-dir <new folder>
+Run these commands from the repository root after installing dependencies and placing the approved frozen dataset in `data/processed/`. The example uses `cpu`; use `cuda` or `mps` only on a compatible machine. Output directories must be new.
 
-# Paired significance tests
-python -B -m src.evaluation.significance compare --model "Model 0=<3 run folders>" \
-    --model "Model 1=<3 run folders>" --baseline-ranks <baseline folder> --output <new folder>
+```sh
+# Model 0: create seed_42, seed_43 and seed_44, then score them.
+python -B -m src.evaluation.multi_seed train --runs-dir results/model0_reproduction --seeds 42 43 44 \
+    --config configs/config.json --grid-index 7 --optimizer Adam --device cpu
+python -B -m src.evaluation.multi_seed evaluate --device cpu --config configs/config.json \
+    --grid-index 7 --label "Model 0" \
+    --run-dirs results/model0_reproduction/seed_42 results/model0_reproduction/seed_43 results/model0_reproduction/seed_44 \
+    --output-dir results/model0_reproduction_test
+
+# Generate the baseline ranks consumed by the comparison command.
+python -B -m src.evaluation.significance baselines --processed data/processed \
+    --output results/significance_reproduction/baseline_ranks
 ```
+
+For the comparison below, first download the three completed `distilled_text_e5` seed runs from the team's shared Drive (`298A/model1_results`) into `results/model1_results/distilled_text_e5_s42`, `results/model1_results/distilled_text_e5_s43` and `results/model1_results/distilled_text_e5_s44`. Each directory must include its matching `test_evaluation.json` and `test_ranks.npz`; the large rank artifacts are not in Git. These are existing scored runs, not outputs of the Model 0 commands above. Each `--model` takes three **comma-separated** directories.
+
+```sh
+python -B -m src.evaluation.significance compare \
+    --model "Model 0=results/model0_reproduction/seed_42,results/model0_reproduction/seed_43,results/model0_reproduction/seed_44" \
+    --model "Model 1=results/model1_results/distilled_text_e5_s42,results/model1_results/distilled_text_e5_s43,results/model1_results/distilled_text_e5_s44" \
+    --baseline-ranks results/significance_reproduction/baseline_ranks \
+    --output results/significance_reproduction/comparison
+```
+
+This example produces a new CPU Model 0 reproduction; it does not overwrite or replace the official Colab results. To reproduce the published comparison exactly, use the official Model 0 seed records and matching rank files from the team artifacts instead of newly trained runs.
 
 Model 1 training (profiles, distillation schedule, item-text fusion, UMAP option) is described in `docs/model1_training.md` and `docs/item_text_fusion.md`;
 the exact commands and settings of each reported run are in the run records under `docs/project_notes/`.
@@ -103,7 +119,7 @@ with Qwen3.5-9B.
 
 - Local demo: see `docs/demo.md` (Streamlit app with live recommendations and a pipeline monitor).
 - Data pipeline: seven notebooks as ordered Airflow tasks with quality gates; see `orchestration/README.md`.
-- Deployment status and open items: `docs/deployment_readiness.md`.
+- Deployment status: [December 4 S3 readback and hosted acceptance evidence](docs/deployment_readiness.md), including the archive receipt and Ashley’s independent recheck.
 
 ## Key documents
 
