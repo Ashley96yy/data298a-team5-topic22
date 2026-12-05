@@ -13,12 +13,18 @@ Two steps:
 
     # 2. After both sheets are filled in and the judge run has passed:
     python -m src.evaluation.judge.human_agreement analyze \
-        --scores results/judge_final_attempt1/scores.jsonl \
+        --scores results/judge_final_attempt1/scores.jsonl --cases frozen_cases.jsonl \
+        --sheets-manifest results/human_rating_sheets/manifest.json \
         --rating A=results/human_rating_sheets/rater_A.csv --rating B=results/human_rating_sheets/rater_B.csv \
         --output results/human_agreement_attempt1
 
 Sheets hold the real requests, evidence and answers, so they belong in controlled storage, not in Git. The analysis
 output holds only case counts and statistics.
+
+Before computing anything, the analysis checks that the case file is the one both the sheets and the judge used,
+that the raters' instructions and the judge used the same rubric, that every judge row matches its case, that every
+judge sample is a whole number from 1 to 5, that each sheet row still shows the original case text, and, in
+evaluation mode, that there are exactly 50 explanations and 50 profiles.
 
 Decisions: the committed reliable/unreliable rule is applied per criterion on all scored cases together. The same
 statistics for explanations and for profiles separately are reported next to it as a check and are not used for the
@@ -60,6 +66,26 @@ def write_new(path, text):
 
 # ----------------------------------------------------------------------------------------------------------- sheets
 
+SHEET_TEXT_FIELDS = ('task', 'request', 'evidence', 'recommended_product_ids', 'answer')
+
+
+def sheet_text(case):
+    """The case content shown to a rater; the analysis rebuilds it to check the sheet was not altered."""
+    return {'task': case['task'], 'request': case['request'],
+            'evidence': '\n'.join(f"{e['product_id']}: {e['text']}" for e in case['evidence']),
+            'recommended_product_ids': ', '.join(case['recommended_product_ids']), 'answer': case['answer']}
+
+
+def _same_text(a, b):
+    """Equal apart from whitespace, so a sheet saved by a spreadsheet program still matches."""
+    return ' '.join(str(a).split()) == ' '.join(str(b).split())
+
+
+def read_cases(data, mode):
+    cases = [json.loads(line) for line in data.decode('utf-8').splitlines() if line.strip()]
+    validate_cases(cases, load_config(), mode)              # evaluation mode: exactly 50 explanations and 50 profiles
+    return {c['case_id']: c for c in cases}
+
 def human_instructions(rubric_text):
     """The judge's fixed steps and anchors, so humans and the judge use the same scale."""
     start = rubric_text.index('Fixed evaluation steps:')
@@ -79,9 +105,7 @@ def make_sheets(cases_path, output, raters, mode='evaluation'):
     if len(raters) != 2 or len(set(raters)) != 2 or not all(_RATER.fullmatch(r) for r in raters):
         raise ValueError('give two different rater labels (letters, digits, - or _)')
     data = Path(cases_path).read_bytes()
-    cases = [json.loads(line) for line in data.decode('utf-8').splitlines() if line.strip()]
-    validate_cases(cases, load_config(), mode)
-    cases = sorted(cases, key=lambda c: c['case_id'])
+    cases = sorted(read_cases(data, mode).values(), key=lambda c: c['case_id'])
     streams = np.random.SeedSequence(SEED).spawn(len(raters))
     output.mkdir(parents=True)
     orders = {}
@@ -93,10 +117,8 @@ def make_sheets(cases_path, output, raters, mode='evaluation'):
             writer.writeheader()
             for row, i in enumerate(order, start=1):
                 c = cases[i]                                      # generator_family is deliberately left out
-                writer.writerow({'row': row, 'case_id': c['case_id'], 'task': c['task'], 'request': c['request'],
-                                 'evidence': '\n'.join(f"{e['product_id']}: {e['text']}" for e in c['evidence']),
-                                 'recommended_product_ids': ', '.join(c['recommended_product_ids']),
-                                 'answer': c['answer'], **{k: '' for k in CRITERIA}, 'comment': ''})
+                writer.writerow({'row': row, 'case_id': c['case_id'], **sheet_text(c),
+                                 **{k: '' for k in CRITERIA}, 'comment': ''})
     write_new(output / 'instructions.md', human_instructions(RUBRIC.read_text()))
     manifest = {'purpose': 'blinded human rating sheets for the G-Eval agreement check',
                 'cases_sha256': sha256_bytes(data), 'n_cases': len(cases),
@@ -111,8 +133,17 @@ def make_sheets(cases_path, output, raters, mode='evaluation'):
 
 # ---------------------------------------------------------------------------------------------------------- analyze
 
+def case_sha256(case):
+    """The hash the judge runner records for each case (src/evaluation/judge/run.py)."""
+    return hashlib.sha256(json.dumps(case, sort_keys=True).encode()).hexdigest()
+
+
+def _valid_score(v):
+    return type(v) is int and 1 <= v <= 5
+
+
 def load_judge(scores_path):
-    """Judge criterion means by case, from a complete PASS run (means rechecked from the 20 samples)."""
+    """Judge criterion means by case, from a complete PASS run. Every sample and saved mean is checked."""
     scores_path = Path(scores_path)
     data = scores_path.read_bytes()
     meta_bytes = scores_path.with_name('run_metadata.json').read_bytes()
@@ -121,19 +152,29 @@ def load_judge(scores_path):
     if (meta.get('status') != 'PASS' or meta.get('cases_completed') != len(rows)
             or meta.get('cases_expected') != len(rows) or not rows):
         raise ValueError('the judge run is not a complete PASS run')
+    if meta.get('mode') not in ('evaluation', 'smoke') or meta.get('synthetic_smoke') is not (meta['mode'] == 'smoke'):
+        raise ValueError('the judge run must state its evaluation or smoke mode')
     judge = {}
     for r in rows:
-        if r.get('case_id') in judge or r.get('task') not in TASKS:
+        cid = r.get('case_id')
+        if not isinstance(cid, str) or cid in judge or r.get('task') not in TASKS:
             raise ValueError('judge scores need unique case IDs and a known task')
-        samples = r.get('samples')
+        samples, saved = r.get('samples'), r.get('scores')
         if not isinstance(samples, list) or len(samples) != 20:
-            raise ValueError('judge scores need 20 samples per case')
-        means = {k: sum(s[k] for s in samples) / 20 for k in CRITERIA}
-        if any(abs(means[k] - r['scores'][k]) > 1e-9 for k in CRITERIA):
-            raise ValueError('saved judge means differ from their samples')
-        judge[r['case_id']] = {'task': r['task'], **means}
-    return judge, {'mode': meta.get('mode'), 'scores_sha256': sha256_bytes(data),
-                   'run_metadata_sha256': sha256_bytes(meta_bytes)}
+            raise ValueError(f'judge case {cid}: 20 samples are required')
+        if any(not isinstance(x, dict) or set(x) != set(CRITERIA) or not all(_valid_score(x[k]) for k in CRITERIA)
+               for x in samples):
+            raise ValueError(f'judge case {cid}: every sample needs four whole-number scores from 1 to 5')
+        if not isinstance(saved, dict) or set(saved) != set(CRITERIA):
+            raise ValueError(f'judge case {cid}: saved means must cover the four criteria')
+        means = {k: sum(x[k] for x in samples) / 20 for k in CRITERIA}
+        for k in CRITERIA:
+            v = saved[k]
+            if type(v) not in (int, float) or not np.isfinite(v) or abs(v - means[k]) > 1e-9:
+                raise ValueError(f'judge case {cid}: saved {k} mean is invalid or differs from its samples')
+        judge[cid] = {'task': r['task'], 'case_sha256': r.get('case_sha256'), **means}
+    return judge, meta, {'mode': meta['mode'], 'scores_sha256': sha256_bytes(data),
+                         'run_metadata_sha256': sha256_bytes(meta_bytes)}
 
 
 def load_ratings(path):
@@ -141,7 +182,7 @@ def load_ratings(path):
     path = Path(path)
     data = path.read_bytes()
     reader = csv.DictReader(data.decode('utf-8-sig').splitlines(keepends=True))
-    missing_columns = {'case_id', 'task', *CRITERIA} - set(reader.fieldnames or ())
+    missing_columns = {'case_id', *SHEET_TEXT_FIELDS, *CRITERIA} - set(reader.fieldnames or ())
     if missing_columns:
         raise ValueError(f'{path.name} is missing columns {sorted(missing_columns)}')
     ratings, problems = {}, []
@@ -150,7 +191,8 @@ def load_ratings(path):
         if not cid or cid in ratings:
             problems.append(f'line {n}: missing or repeated case_id')
             continue
-        entry = {'task': (row.get('task') or '').strip()}
+        entry = {'task': (row.get('task') or '').strip(), 'line': n,
+                 'text': {f: row.get(f) or '' for f in SHEET_TEXT_FIELDS}}
         for k in CRITERIA:
             value = (row.get(k) or '').strip()
             if not _SCORE.fullmatch(value):
@@ -242,19 +284,51 @@ def verdict(s):
     return 'reliable', 'rho > 0 and p < 0.05'
 
 
-def analyze(scores_path, rating_paths):
+def check_provenance(cases_path, manifest_path, judge, meta, raters):
+    """Tie the case file, the sheets manifest, the judge run and both sheets to the same cases and rubric."""
+    cases_bytes = Path(cases_path).read_bytes()
+    manifest = json.loads(Path(manifest_path).read_bytes())
+    cases_hash = sha256_bytes(cases_bytes)
+    if manifest.get('cases_sha256') != cases_hash:
+        raise ValueError('the case file is not the one the rating sheets were made from')
+    if meta.get('input_sha256') != cases_hash:
+        raise ValueError('the case file is not the one the judge scored')
+    judge_rubric = (meta.get('protocol') or {}).get('files_sha256', {}).get('configs/judge/rubric.txt')
+    if not judge_rubric or manifest.get('rubric_sha256') != judge_rubric:
+        raise ValueError('the raters\' instructions and the judge used different rubrics')
+    if manifest.get('mode') != meta['mode']:
+        raise ValueError('the rating sheets and the judge run are in different modes')
+    if sorted(manifest.get('raters', [])) != sorted(raters):
+        raise ValueError(f"the sheets were made for raters {manifest.get('raters')}, not {sorted(raters)}")
+    cases = read_cases(cases_bytes, meta['mode'])
+    if set(judge) != set(cases):
+        raise ValueError(f'the judge scored {len(set(judge) & set(cases))} of the {len(cases)} cases '
+                         f'and {len(set(judge) - set(cases))} cases that are not in the case file')
+    for cid, c in cases.items():
+        if judge[cid]['task'] != c['task'] or judge[cid]['case_sha256'] != case_sha256(c):
+            raise ValueError(f'judge case {cid} does not match the case file')
+    for label, ratings in raters.items():
+        if set(ratings) != set(cases):
+            raise ValueError(f'rater {label} rated {len(set(ratings) & set(cases))} of the {len(cases)} cases '
+                             f'and {len(set(ratings) - set(cases))} cases that are not in the case file')
+        for cid, entry in ratings.items():
+            expected = sheet_text(cases[cid])
+            changed = [f for f in SHEET_TEXT_FIELDS if not _same_text(entry['text'][f], expected[f])]
+            if changed:
+                raise ValueError(f"rater {label} line {entry['line']}: {', '.join(changed)} differs from the "
+                                 'original case')
+    return {'cases_sha256': cases_hash, 'manifest_sha256': sha256_bytes(Path(manifest_path).read_bytes()),
+            'rubric_sha256': judge_rubric}
+
+
+def analyze(scores_path, rating_paths, cases_path, manifest_path):
     if len(rating_paths) != 2:
         raise ValueError('give exactly two rating sheets')
-    judge, judge_info = load_judge(scores_path)
+    judge, meta, judge_info = load_judge(scores_path)
     raters, hashes = {}, {}
     for label, path in rating_paths.items():
         raters[label], hashes[label] = load_ratings(path)
-    for label, ratings in raters.items():
-        if set(ratings) != set(judge):
-            raise ValueError(f'rater {label} rated {len(set(ratings) & set(judge))} of the {len(judge)} judged '
-                             f'cases and {len(set(ratings) - set(judge))} cases the judge did not score')
-        if any(ratings[c]['task'] != judge[c]['task'] for c in judge):
-            raise ValueError(f'rater {label} has a task that differs from the judge scores')
+    provenance = check_provenance(cases_path, manifest_path, judge, meta, raters)
     a_label, b_label = list(raters)
     case_ids = sorted(judge)
     groups = {'all': case_ids, **{t: [c for c in case_ids if judge[c]['task'] == t] for t in TASKS}}
@@ -277,7 +351,7 @@ def analyze(scores_path, rating_paths):
     return {
         'check': 'G-Eval human agreement (docs/metrics_commitment.md)' if committed else
                  'PILOT ONLY: judge run is not in evaluation mode, so this is not the committed check',
-        'judge': judge_info, 'raters': [a_label, b_label], 'rating_sha256': hashes,
+        'judge': judge_info, 'provenance': provenance, 'raters': [a_label, b_label], 'rating_sha256': hashes,
         'rule': 'per criterion on all cases: unreliable if Spearman rho <= 0 or p >= 0.05 (two-sided)',
         'decisions': decisions, 'statistics': out,
         'method': {'human_score': 'mean of the two raters', 'judge_score': 'mean of 20 samples',
@@ -349,6 +423,8 @@ def main(argv=None):
                    help='smoke only for synthetic practice cases')
     a = sub.add_parser('analyze', help='compare the judge with the two filled-in sheets')
     a.add_argument('--scores', required=True, help='scores.jsonl of a complete judge run')
+    a.add_argument('--cases', required=True, help='the case file the judge scored and the sheets came from')
+    a.add_argument('--sheets-manifest', required=True, help='manifest.json written by the sheets step')
     a.add_argument('--rating', action='append', type=_rating_arg, required=True, help='LABEL=path, twice')
     a.add_argument('--output', required=True, help='new directory')
     args = parser.parse_args(argv)
@@ -364,7 +440,7 @@ def main(argv=None):
         labels = [label for label, _ in args.rating]
         if len(labels) != len(set(labels)):
             raise ValueError('the two rating sheets need different labels')
-        result = analyze(args.scores, dict(args.rating))
+        result = analyze(args.scores, dict(args.rating), args.cases, args.sheets_manifest)
         output.mkdir(parents=True)
         write_new(output / 'agreement.json', json.dumps(result, indent=2, allow_nan=False) + '\n')
         write_new(output / 'agreement.md', report(result))

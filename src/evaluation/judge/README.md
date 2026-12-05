@@ -106,9 +106,14 @@ writes one CSV per rater from the same case file the judge scores, plus the
 instructions. The sheets leave out the generator family and any judge score,
 use the judge's own steps and anchors, and put the rows in a different random
 order for each rater (seed 2026). They contain the case text, so keep them in
-controlled storage, not in Git. After both sheets are filled in, `analyze` checks
-that each rater scored every judged case with a whole number from 1 to 5, then
-reports per criterion the Spearman rho and p between the judge mean and the mean
+controlled storage, not in Git. After both sheets are filled in, `analyze` first
+checks that the case file is the one both the sheets and the judge used, that the
+raters' instructions and the judge used the same rubric, that every judge row
+matches its case and every judge sample is a whole number from 1 to 5, that each
+sheet row still shows the original case text (whitespace changes from a
+spreadsheet program are allowed), that each rater scored every case from 1 to 5,
+and, in evaluation mode, that there are exactly 50 explanations and 50 profiles.
+It then reports per criterion the Spearman rho and p between the judge mean and the mean
 human score, the reliable or unreliable verdict on all cases, and the
 quadratic-weighted kappa, exact and within-one agreement between the raters.
 Intervals are 95% bootstrap intervals over cases (10,000 resamples, seed 2026).
@@ -120,6 +125,8 @@ python -m src.evaluation.judge.human_agreement sheets --cases /path/to/frozen_ca
   --output results/human_rating_sheets --raters A B
 python -m src.evaluation.judge.human_agreement analyze \
   --scores results/judge_final_attempt1/scores.jsonl \
+  --cases /path/to/frozen_cases.jsonl \
+  --sheets-manifest results/human_rating_sheets/manifest.json \
   --rating A=results/human_rating_sheets/rater_A.csv \
   --rating B=results/human_rating_sheets/rater_B.csv \
   --output results/human_agreement_attempt1
