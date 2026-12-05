@@ -215,6 +215,38 @@ class LoadingTests(unittest.TestCase):
             with self.subTest(label), self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
                 S.main(['compare', '--set', 'posthoc', *args, '--output', str(self.root / label.replace(' ', '_'))])
 
+    def models_for(self, names, seed=9):
+        rng = np.random.default_rng(seed)
+        args = []
+        for i, name in enumerate(names):
+            dirs = [write_run(self.root / f'set{seed}_{i}_{s}', s, self.users,
+                              np.clip(self.ranks[s] + rng.integers(-3, 4, size=50), 1, None)) for s in S.SEEDS]
+            args += ['--model', f'{name}=' + ','.join(str(d) for d in dirs)]
+        return args
+
+    def test_second_posthoc_set_is_its_own_family(self):
+        out = self.root / 'posthoc2'
+        with contextlib.redirect_stdout(io.StringIO()):
+            S.main(['compare', '--set', 'posthoc2',
+                    *self.models_for(['Model 1 UMAP', 'Model 1', 'Item text only', 'Model 0']), '--output', str(out)])
+        payload = json.loads((out / 'significance.json').read_text())
+        rows = payload['comparisons']
+        self.assertEqual([(r['a'], r['b']) for r in rows], S.POSTHOC_2)
+        np.testing.assert_allclose([r['p_holm'] for r in rows], S.holm([r['p_value'] for r in rows]))
+        self.assertEqual(payload['set'], 'posthoc2')
+        self.assertIn('2026-12-04', payload['commitment'])
+        self.assertIn('these two post-hoc comparisons only', payload['settings']['correction'])
+        text = (out / 'significance.md').read_text()
+        self.assertIn('post-hoc entry of 2026-12-04', text)
+        self.assertIn('Item text only vs Model 0', text)
+
+    def test_second_posthoc_set_refuses_the_first_sets_models(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+            S.main(['compare', '--set', 'posthoc2', *self.posthoc_models(), '--output', str(self.root / 'x')])
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+            S.main(['compare', '--set', 'posthoc2', *self.models_for(['Model 1 UMAP', 'Model 1']),
+                    '--output', str(self.root / 'y')])
+
     def test_committed_set_stays_the_default(self):
         baselines = self.write_baselines()
         out = self.root / 'default'

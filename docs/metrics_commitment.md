@@ -59,3 +59,9 @@ with attributes defined from data that exists (categories, brands, price tier, h
   this Mac Model 0 is reported as a robustness row next to the committed table. The committed table, the official Model 0 and the existing Model 1 results are not replaced. A repeat
   of the headline Model 1 arm on Colab is not planned. It would be run only if this check shows a meaningful discrepancy, defined now as: the Mac Model 0 mean test NDCG@10
   differs from the official 0.0381 by more than 0.001, or Model 1 against the Mac Model 0 is no longer significant. Such a run would be declared in its own entry first.
+- 2026-12-04 (post-hoc, declared before it is run; Sneha, agreed with Ruchika in the team chat): a second set of two exploratory comparisons, decided after the
+  test tables of the UMAP arm (`docs/project_notes/model1_umap_20261203/`) and the item-text-only arm (`docs/project_notes/model1_item_text_only_20261204/`) were seen:
+  Model 1 with UMAP-reduced profile targets against Model 1 (PCA targets, the arm named "Model 1" above); and item-text-only SASRec against the official Model 0.
+  They use the same test, intervals, seeds and per-user seed averaging as the committed row, with Holm correction over these two only, separate from the committed
+  seven and from the four comparisons of the 2026-12-02 entry. Findings from them are reported as post-hoc, never as confirmatory. If they are not run before the
+  report is frozen, both differences are reported as untested.

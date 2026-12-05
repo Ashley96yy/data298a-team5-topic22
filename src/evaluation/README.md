@@ -209,6 +209,18 @@ python -B -m src.evaluation.significance compare --set posthoc \
   --model "Centroid control=<3 run dirs>" --model "Shuffled control=<3 run dirs>" \
   --output results/significance/posthoc
 ```
+
+`--set posthoc2` runs the second post-hoc set, declared in the entry of 2026-12-04:
+Model 1 with UMAP targets against Model 1, and item-text-only SASRec against the
+official Model 0. It needs exactly those four models, with Holm correction over the
+two comparisons only.
+
+```sh
+python -B -m src.evaluation.significance compare --set posthoc2 \
+  --model "Model 1 UMAP=<3 run dirs>" --model "Model 1=<3 run dirs>" \
+  --model "Item text only=<3 run dirs>" --model "Model 0=<3 official run dirs>" \
+  --output results/significance/posthoc2
+```
 Results: `docs/project_notes/significance_20261122`.
 
 ## Frozen G-Eval selection
