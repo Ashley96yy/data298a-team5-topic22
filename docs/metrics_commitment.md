@@ -46,7 +46,7 @@ with attributes defined from data that exists (categories, brands, price tier, h
   (PR #22, profile relevance wording added in PR #33). The 50 prototype requests, the 50 profile users and a separate 30-user
   pilot set are frozen in `docs/judge/frozen_selection_20261128/selection.json`. No metric was added or removed.
 - 2026-12-02 (post-hoc, written after the Model 1 test results were seen; Ruchika): no existing row was changed, and the seven committed comparisons stand as run
-  (`results/significance_model1`, all significant after Holm). Two additions. (1) Which arm is "Model 1" in the committed comparisons: distillation plus item text, e5
+  (`docs/project_notes/model1_final_20261202/significance_committed/` (in PR #41), all significant after Holm). Two additions. (1) Which arm is "Model 1" in the committed comparisons: distillation plus item text, e5
   profiles, alpha 0.8, E1 = 7, seeds 42, 43 and 44. It was chosen on validation NDCG@10 (mean 0.05505, against 0.05477 for distillation alone) but this choice was not
   recorded in Git before the test split was scored; it also has the highest test NDCG@10 of the arms. (2) Four exploratory comparisons, labelled post-hoc because they were
   decided after the test tables of all five arms (distilled e5, distilled MiniLM, distilled plus item text, centroid control, shuffled control) were seen: Model 1 against
