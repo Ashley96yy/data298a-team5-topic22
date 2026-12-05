@@ -22,6 +22,15 @@ Usage, from the repository root:
         --model "Model 0=runs/seed_42,runs/seed_43,runs/seed_44" \\
         --baseline-ranks results/significance/baseline_ranks \\
         --output results/significance/model0_vs_baselines
+
+Post-hoc set (docs/metrics_commitment.md, post-hoc entry of 2026-12-02): four exploratory comparisons decided after
+the Model 1 test tables were seen. Same test, intervals, seed and seed averaging, with Holm correction over these
+four only, separate from the committed seven. All four models must be given, so the correction always covers the
+same four comparisons. Results are labelled exploratory and are never confirmatory.
+    python -m src.evaluation.significance compare --set posthoc \
+        --model "Model 1=..." --model "Distillation only=..." \
+        --model "Centroid control=..." --model "Shuffled control=..." \
+        --output results/significance/posthoc
 """
 import argparse
 import json
@@ -46,6 +55,18 @@ BASELINES = ('popularity', 'markov_last_item', 'itemknn_cosine')
 COMMITTED = [('Model 1', 'Model 0'),
              ('Model 0', 'popularity'), ('Model 0', 'markov_last_item'), ('Model 0', 'itemknn_cosine'),
              ('Model 1', 'popularity'), ('Model 1', 'markov_last_item'), ('Model 1', 'itemknn_cosine')]
+# Exploratory comparisons of the post-hoc amendment entry of 2026-12-02, Holm-corrected as their own family.
+POSTHOC = [('Model 1', 'Distillation only'), ('Distillation only', 'Centroid control'),
+           ('Distillation only', 'Shuffled control'), ('Model 1', 'Centroid control')]
+SETS = {
+    'committed': {'pairs': COMMITTED, 'commitment': 'docs/metrics_commitment.md, amendment of 2026-11-22',
+                  'title': 'Paired significance tests, full-catalog test split',
+                  'correction': 'Holm, across the comparisons in this table'},
+    'posthoc': {'pairs': POSTHOC,
+                'commitment': 'docs/metrics_commitment.md, post-hoc entry of 2026-12-02 (exploratory, not confirmatory)',
+                'title': 'Exploratory post-hoc paired tests, full-catalog test split (not confirmatory)',
+                'correction': 'Holm, across these four post-hoc comparisons only, separate from the committed seven'},
+}
 TIE_POLICY = 'average_rank_then_metrics'
 MATCH_TOLERANCE = 1e-12
 ROOT = Path(__file__).resolve().parents[2]
@@ -263,6 +284,15 @@ def run_compare(args):
     output = Path(args.output)
     if output.exists():
         raise FileExistsError(f'{output} exists; results are never overwritten')
+    family = SETS[getattr(args, 'set', 'committed') or 'committed']
+    if family['pairs'] is POSTHOC:
+        if args.baseline_ranks:
+            raise ValueError('the post-hoc set compares Model 1 arms only; leave out --baseline-ranks')
+        needed = sorted({name for pair in POSTHOC for name in pair})
+        given = sorted(name for name, _ in args.model)
+        if given != needed:
+            raise ValueError(f'the post-hoc set needs exactly these models: {", ".join(needed)} (given: '
+                             f'{", ".join(given) or "none"})')
     models, sources, reference = {}, {}, None
     for name, dirs in args.model:
         users, values, source = load_model(dirs)
@@ -274,9 +304,9 @@ def run_compare(args):
         for name in BASELINES:
             models[name] = align(users, values[name], reference)
         sources['baselines'] = source
-    pairs = [pair for pair in COMMITTED if pair[0] in models and pair[1] in models]
+    pairs = [pair for pair in family['pairs'] if pair[0] in models and pair[1] in models]
     if not pairs:
-        raise ValueError('no committed comparison can be made with the given inputs')
+        raise ValueError('no comparison of this set can be made with the given inputs')
     rows = []
     for a, b in pairs:
         rows.append({'a': a, 'b': b, **compare(models[a], models[b])})
@@ -284,11 +314,11 @@ def run_compare(args):
     for row, adjusted in zip(rows, holm([row['p_value'] for row in rows])):
         row['p_holm'] = float(adjusted)
         row['significant'] = bool(adjusted < ALPHA)
-    missing = [f'{a} vs {b}' for a, b in COMMITTED if (a, b) not in pairs]
-    payload = {'commitment': 'docs/metrics_commitment.md, amendment of 2026-11-22',
+    missing = [f'{a} vs {b}' for a, b in family['pairs'] if (a, b) not in pairs]
+    payload = {'set': 'posthoc' if family['pairs'] is POSTHOC else 'committed', 'commitment': family['commitment'],
                'settings': {'metric': f'NDCG@{K}', 'test': 'two-sided paired randomization (sign-flip)',
                             'permutations': N_PERMUTATIONS, 'bootstrap_resamples': N_BOOTSTRAP, 'seed': SEED,
-                            'alpha': ALPHA, 'correction': 'Holm, across the comparisons in this table',
+                            'alpha': ALPHA, 'correction': family['correction'],
                             'seed_averaging': 'per-user mean over seeds 42, 43 and 44', 'n_users': int(len(reference))},
                'comparisons': rows, 'not_yet_available': missing, 'sources': sources,
                'code_sha256': digest(Path(__file__)), 'versions': _versions(),
@@ -297,7 +327,11 @@ def run_compare(args):
     write_new(output / 'significance.json', json.dumps(json_ready(payload), indent=2, allow_nan=False) + '\n')
     note = ('\nHolm correction covers only the comparisons in this table. Committed comparisons not yet available: '
             + ', '.join(missing) + '.\n') if missing else '\n'
-    write_new(output / 'significance.md', '# Paired significance tests, full-catalog test split\n\n' + table(rows) + '\n' + note)
+    if family['pairs'] is POSTHOC:
+        note = ('\nExploratory: decided after the Model 1 test tables were seen (post-hoc entry of 2026-12-02 in '
+                'docs/metrics_commitment.md). Holm correction covers these four comparisons only, separate from the '
+                'committed seven. Report as post-hoc, never as confirmatory.\n')
+    write_new(output / 'significance.md', f"# {family['title']}\n\n" + table(rows) + '\n' + note)
     print(f'wrote {output / "significance.md"}')
 
 
@@ -307,7 +341,9 @@ def main(argv=None):
     base = commands.add_parser('baselines', help='rescore the untrained baselines once and save per-user test ranks')
     base.add_argument('--processed', default='data/processed')
     base.add_argument('--output', required=True, help='new directory')
-    comp = commands.add_parser('compare', help='run the committed comparisons that the inputs allow')
+    comp = commands.add_parser('compare', help='run the committed (default) or post-hoc comparisons')
+    comp.add_argument('--set', choices=sorted(SETS), default='committed',
+                      help='committed: the seven committed comparisons. posthoc: the four exploratory ones')
     comp.add_argument('--model', action='append', type=parse_model, default=[],
                       help='"Model 0=run_dir,run_dir,run_dir" (repeat for Model 1)')
     comp.add_argument('--baseline-ranks', help='directory written by the baselines command')

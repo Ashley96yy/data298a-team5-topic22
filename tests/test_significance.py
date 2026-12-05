@@ -167,6 +167,64 @@ class LoadingTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             S.main(['compare', '--model', model, '--baseline-ranks', str(baselines), '--output', str(out)])
 
+    def posthoc_models(self):
+        rng = np.random.default_rng(8)
+        args = []
+        for i, name in enumerate(['Model 1', 'Distillation only', 'Centroid control', 'Shuffled control']):
+            dirs = [write_run(self.root / f'arm{i}_{seed}', seed, self.users,
+                              np.clip(self.ranks[seed] + rng.integers(-3, 4, size=50), 1, None))
+                    for seed in S.SEEDS]
+            args += ['--model', f'{name}=' + ','.join(str(d) for d in dirs)]
+        return args
+
+    def test_posthoc_set_runs_the_four_exploratory_comparisons_as_their_own_family(self):
+        out = self.root / 'posthoc'
+        with contextlib.redirect_stdout(io.StringIO()):
+            S.main(['compare', '--set', 'posthoc', *self.posthoc_models(), '--output', str(out)])
+        payload = json.loads((out / 'significance.json').read_text())
+        rows = payload['comparisons']
+        self.assertEqual([(r['a'], r['b']) for r in rows], S.POSTHOC)
+        np.testing.assert_allclose([r['p_holm'] for r in rows], S.holm([r['p_value'] for r in rows]))
+        self.assertEqual(payload['set'], 'posthoc')
+        self.assertIn('post-hoc', payload['commitment'])
+        self.assertIn('these four post-hoc comparisons only', payload['settings']['correction'])
+        self.assertEqual(payload['not_yet_available'], [])
+        text = (out / 'significance.md').read_text()
+        self.assertIn('not confirmatory', text)
+        self.assertIn('Model 1 vs Centroid control', text)
+
+    def test_posthoc_result_for_a_pair_equals_the_same_pair_run_alone(self):
+        out = self.root / 'posthoc'
+        with contextlib.redirect_stdout(io.StringIO()):
+            S.main(['compare', '--set', 'posthoc', *self.posthoc_models(), '--output', str(out)])
+        row = json.loads((out / 'significance.json').read_text())['comparisons'][0]
+        a = S.load_model([self.root / f'arm0_{s}' for s in S.SEEDS])[1]
+        b = S.load_model([self.root / f'arm1_{s}' for s in S.SEEDS])[1]
+        alone = S.compare(a, b)
+        self.assertAlmostEqual(row['p_value'], alone['p_value'])
+        self.assertAlmostEqual(row['difference'], alone['difference'])
+
+    def test_posthoc_set_needs_exactly_its_four_models_and_no_baselines(self):
+        models = self.posthoc_models()
+        cases = {
+            'missing one model': models[:-2],
+            'an extra model': models + ['--model', 'Model 0=' + ','.join(str(d) for d in self.runs(prefix='m0'))],
+            'baselines given': models + ['--baseline-ranks', str(self.write_baselines())],
+        }
+        for label, args in cases.items():
+            with self.subTest(label), self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+                S.main(['compare', '--set', 'posthoc', *args, '--output', str(self.root / label.replace(' ', '_'))])
+
+    def test_committed_set_stays_the_default(self):
+        baselines = self.write_baselines()
+        out = self.root / 'default'
+        with contextlib.redirect_stdout(io.StringIO()):
+            S.main(['compare', '--model', 'Model 0=' + ','.join(str(d) for d in self.runs()),
+                    '--baseline-ranks', str(baselines), '--output', str(out)])
+        payload = json.loads((out / 'significance.json').read_text())
+        self.assertEqual(payload['set'], 'committed')
+        self.assertEqual(payload['commitment'], 'docs/metrics_commitment.md, amendment of 2026-11-22')
+
     def test_changed_baseline_file_is_refused(self):
         baselines = self.write_baselines()
         with np.load(baselines / 'baseline_test_ranks.npz') as saved:
