@@ -1,0 +1,142 @@
+{
+  "model": "Model 1",
+  "definition": "true item outside the top 10 in every seed",
+  "n_users": 56017,
+  "n_failures": 50597,
+  "n_hits_all_seeds": 3508,
+  "sample_size": 100,
+  "sample_seed": 2026,
+  "rules_in_order": [
+    "near_miss",
+    "unpopular_target",
+    "new_brand",
+    "category_switch",
+    "long_gap",
+    "other"
+  ],
+  "thresholds": {
+    "k": 10,
+    "near_miss_rank": 20,
+    "long_gap_days": 180
+  },
+  "taxonomy_sample": [
+    {
+      "category": "near_miss",
+      "description": "True item ranked 11 to 20 in at least one seed",
+      "count": 5,
+      "share": 0.05,
+      "example_case": 12
+    },
+    {
+      "category": "unpopular_target",
+      "description": "True item outside the head of training popularity (mid or tail)",
+      "count": 44,
+      "share": 0.44,
+      "example_case": 1
+    },
+    {
+      "category": "new_brand",
+      "description": "True item's brand not in the user's history",
+      "count": 37,
+      "share": 0.37,
+      "example_case": 2
+    },
+    {
+      "category": "category_switch",
+      "description": "True item's category differs from the user's most recent item",
+      "count": 8,
+      "share": 0.08,
+      "example_case": 48
+    },
+    {
+      "category": "long_gap",
+      "description": "More than 180 days since the last known interaction",
+      "count": 0,
+      "share": 0.0,
+      "example_case": null
+    },
+    {
+      "category": "other",
+      "description": "Popular item of a familiar brand and category, bought soon after",
+      "count": 6,
+      "share": 0.06,
+      "example_case": 28
+    }
+  ],
+  "taxonomy_all_failures": {
+    "near_miss": 0.03911299088878787,
+    "unpopular_target": 0.3970195861414708,
+    "new_brand": 0.4769452734351839,
+    "category_switch": 0.04691977785244184,
+    "long_gap": 0.012312982983180822,
+    "other": 0.027689388698934718
+  },
+  "prevalence": [
+    {
+      "condition": "near_miss",
+      "description": "True item ranked 11 to 20 in at least one seed",
+      "share_of_failures": 0.03911299088878787,
+      "share_of_hits": null
+    },
+    {
+      "condition": "unpopular_target",
+      "description": "True item outside the head of training popularity (mid or tail)",
+      "share_of_failures": 0.4015455461786272,
+      "share_of_hits": 0.09007981755986318
+    },
+    {
+      "condition": "new_brand",
+      "description": "True item's brand not in the user's history",
+      "share_of_failures": 0.8372433148210369,
+      "share_of_hits": 0.27537058152793614
+    },
+    {
+      "condition": "category_switch",
+      "description": "True item's category differs from the user's most recent item",
+      "share_of_failures": 0.5605470680079847,
+      "share_of_hits": 0.25627137970353475
+    },
+    {
+      "condition": "long_gap",
+      "description": "More than 180 days since the last known interaction",
+      "share_of_failures": 0.4239381781528549,
+      "share_of_hits": 0.18187001140250855
+    },
+    {
+      "condition": "short_history",
+      "description": "3 or 4 training interactions",
+      "share_of_failures": 0.5658833527679507,
+      "share_of_hits": 0.6630558722919042
+    }
+  ],
+  "sources": {
+    "ranks": {
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "files": {
+        "42": {
+          "ranks_sha256": "ad3db23b3f4256ba62b65e7af2fef976cdffe1a8baf39f4ad19c13f855abe2b7",
+          "record_sha256": "3574f4c01365400238861e17d0417ad9cea9371e9dfeca74d82fbd7f9b2aaf41"
+        },
+        "43": {
+          "ranks_sha256": "a4412e6204807be250427eb178ff500dec3da7fdfb5628a93e872a0ac28d20fe",
+          "record_sha256": "f976ec28b8228944f3f0c47c000c2b1e94c1062f7528cb574e93a21868d51d77"
+        },
+        "44": {
+          "ranks_sha256": "d91a943609ef8aee415e72fa73d9b2abbdbf768cf6bc219e0a31120395e8a938",
+          "record_sha256": "043f16f202c36dcf50b615900c08fd977c2a21bbf5d62d825dc4d88331330977"
+        }
+      }
+    },
+    "verified_inputs": {
+      "sequences.parquet": "0a55f2c375c06594b322d1e23dcd49d975ac7f8e1f7db12e4cc8bea59128186a",
+      "items.parquet": "dfe0f8baaba3b6f537eb72ea39fe36ba71cb4c27f5dcac91e68fb1d4158e742f",
+      "groups/item_groups.parquet": "6d941959f92b14c319d5c7ec4088df1bd26d74624d3a43f8a444d6c8210bf8fa"
+    }
+  },
+  "code_sha256": "d7c294243f6efde3ec9d17f7516c443bea8a52bcec7be2c4119cadbc2178ece4",
+  "created_utc": "2026-12-06T23:54:04+00:00"
+}
