@@ -65,3 +65,20 @@ with attributes defined from data that exists (categories, brands, price tier, h
   They use the same test, intervals, seeds and per-user seed averaging as the committed row, with Holm correction over these two only, separate from the committed
   seven and from the four comparisons of the 2026-12-02 entry. Findings from them are reported as post-hoc, never as confirmatory. If they are not run before the
   report is frozen, both differences are reported as untested.
+- 2026-12-06 (scope for the 298A submission; Sneha): no metric is removed and no result is changed. The team plan places G-Eval and
+  retrieval evaluation in 298B, and its Dec 3 cut line made the multi-agent prototype a design only, so these rows have no 298A result:
+  retrieval Recall@10 and Recall@50 with the checks on the 50 fixed requests (row added 2026-11-22), and G-Eval with its human
+  agreement check (row added 2026-11-22). They move to 298B unchanged. The frozen selection
+  (`docs/judge/frozen_selection_20261128/`), the pinned judge and the human agreement tool (`src/evaluation/judge/`) are kept for
+  those runs. The failure taxonomy now exists for both final models (`docs/project_notes/failure_study_model0_20261126/` and
+  `failure_study_model1_20261206/`).
+- 2026-12-06 (Model 1 cold-start method, declared before any cold-start Model 1 run is trained; Sneha): the cold-start row and the
+  cold-start part of the significance row are run for Model 1 as follows. Model 1 (distillation plus item text, e5 profiles, PCA,
+  alpha 0.8, beta on, E1 = 7, MiniLM item text, grid index 7, Adam) is trained with seeds 42, 43 and 44 on the cold-start variant
+  of notebook 05 (`train_model1 --cold-start-variant`). The profiles were written from the main training histories, so the 3,323
+  users whose main history contains a cold product get no distillation target (recommendation loss only), and the reducer is fit
+  on the remaining users. Item text of cold products is kept, because product text exists before a new product is bought.
+  Checkpoints are chosen on cold-variant validation, and test is scored once per seed with `cold_start evaluate`. The committed
+  comparison is Model 1 against the existing Model 0 cold-start runs (seeds 42, 43 and 44) on per-case relative rank over the
+  1,142 new-product test cases (`significance cold`), with the warm control reported next to it. If the runs do not finish
+  before the report is frozen, the comparison is reported as not run.
