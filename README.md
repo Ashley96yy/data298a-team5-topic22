@@ -41,7 +41,7 @@ The data, checkpoints and per-user ranks are not in Git; the access details are 
 
 Model 1 against Model 0: +0.0083 NDCG@10, 95% CI [+0.0075, +0.0090], Holm-adjusted p = 0.0007 (committed paired test).
 The reading of the controls is narrower than the headline: most of the gain comes from distilling toward a smooth, user-specific target, including a no-LLM centroid target.
-The LLM-specific increment (about +0.0002) and the item-text increment are post hoc and have not been significance-tested. Which arm is called "Model 1" was recorded after the
+Exploratory post-hoc tests (`docs/project_notes/model1_final_20261202/significance_posthoc/` and `significance_posthoc2/`; Holm within each set; not confirmatory) find no detectable LLM-specific increment (+0.0002, Holm p = 0.51) and a small item-text increment (+0.0004, Holm p = 0.038). Which arm is called "Model 1" was recorded after the
 test split was scored (see the amendment log in `docs/metrics_commitment.md`), so all arms are reported together.
 Full tables: `docs/project_notes/model1_final_20261202/`, `.../model1_umap_20261203/`, `.../model1_item_text_only_20261204/`.
 
