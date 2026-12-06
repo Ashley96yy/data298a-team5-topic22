@@ -1,0 +1,256 @@
+{
+  "set": "posthoc",
+  "commitment": "docs/metrics_commitment.md, post-hoc entry of 2026-12-02 (exploratory, not confirmatory)",
+  "settings": {
+    "metric": "NDCG@10",
+    "test": "two-sided paired randomization (sign-flip)",
+    "permutations": 10000,
+    "bootstrap_resamples": 10000,
+    "seed": 2026,
+    "alpha": 0.05,
+    "correction": "Holm, across these four post-hoc comparisons only, separate from the committed seven",
+    "seed_averaging": "per-user mean over seeds 42, 43 and 44",
+    "n_users": 56017
+  },
+  "comparisons": [
+    {
+      "a": "Model 1",
+      "b": "Distillation only",
+      "metric": "NDCG@10",
+      "mean_a": 0.04637772652606178,
+      "mean_b": 0.04599299245435649,
+      "difference": 0.00038473407170528946,
+      "relative_change": 0.008365058483357004,
+      "ci95": [
+        8.554988229228298e-05,
+        0.000679803073352083
+      ],
+      "p_value": 0.012698730126987301,
+      "secondary": {
+        "Recall@10": {
+          "mean_a": 0.07883321134655549,
+          "mean_b": 0.0780179826362235,
+          "difference": 0.0008152287103319823,
+          "ci95": [
+            0.0002201712575349148,
+            0.0014221873121849913
+          ]
+        },
+        "MRR": {
+          "mean_a": 0.04228518897104468,
+          "mean_b": 0.041909665437381366,
+          "difference": 0.00037552353366330035,
+          "ci95": [
+            9.557606706354392e-05,
+            0.0006505364536944608
+          ]
+        }
+      },
+      "p_holm": 0.0380961903809619,
+      "significant": true
+    },
+    {
+      "a": "Distillation only",
+      "b": "Centroid control",
+      "metric": "NDCG@10",
+      "mean_a": 0.04599299245435649,
+      "mean_b": 0.04580188017615666,
+      "difference": 0.00019111227819983555,
+      "relative_change": 0.00417258587343591,
+      "ci95": [
+        -0.00038373098194523626,
+        0.0007603982416701885
+      ],
+      "p_value": 0.5067493250674933,
+      "secondary": {
+        "Recall@10": {
+          "mean_a": 0.0780179826362235,
+          "mean_b": 0.07737532058720269,
+          "difference": 0.0006426620490208328,
+          "ci95": [
+            -0.00040478783226520514,
+            0.0016841613557788983
+          ]
+        },
+        "MRR": {
+          "mean_a": 0.041909665437381366,
+          "mean_b": 0.04171435749368824,
+          "difference": 0.00019530794369313167,
+          "ci95": [
+            -0.00033019782364837423,
+            0.0007158750984573427
+          ]
+        }
+      },
+      "p_holm": 0.5067493250674933,
+      "significant": false
+    },
+    {
+      "a": "Distillation only",
+      "b": "Shuffled control",
+      "metric": "NDCG@10",
+      "mean_a": 0.04599299245435649,
+      "mean_b": 0.03756074187026614,
+      "difference": 0.008432250584090363,
+      "relative_change": 0.2244963801091881,
+      "ci95": [
+        0.007644245539263646,
+        0.009194776846106032
+      ],
+      "p_value": 9.999000099990002e-05,
+      "secondary": {
+        "Recall@10": {
+          "mean_a": 0.0780179826362235,
+          "mean_b": 0.06383181296154143,
+          "difference": 0.01418616967468209,
+          "ci95": [
+            0.012799685809664924,
+            0.01551909836894752
+          ]
+        },
+        "MRR": {
+          "mean_a": 0.041909665437381366,
+          "mean_b": 0.03467049790865693,
+          "difference": 0.007239167528724444,
+          "ci95": [
+            0.006567009782540898,
+            0.007912668999839502
+          ]
+        }
+      },
+      "p_holm": 0.00039996000399960006,
+      "significant": true
+    },
+    {
+      "a": "Model 1",
+      "b": "Centroid control",
+      "metric": "NDCG@10",
+      "mean_a": 0.04637772652606178,
+      "mean_b": 0.04580188017615666,
+      "difference": 0.000575846349905125,
+      "relative_change": 0.012572548281651035,
+      "ci95": [
+        -1.1014755233859273e-05,
+        0.0011500797593734517
+      ],
+      "p_value": 0.0527947205279472,
+      "secondary": {
+        "Recall@10": {
+          "mean_a": 0.07883321134655549,
+          "mean_b": 0.07737532058720269,
+          "difference": 0.001457890759352815,
+          "ci95": [
+            0.00037488619526215226,
+            0.002499241301747684
+          ]
+        },
+        "MRR": {
+          "mean_a": 0.04228518897104468,
+          "mean_b": 0.04171435749368824,
+          "difference": 0.000570831477356432,
+          "ci95": [
+            3.493353233030264e-05,
+            0.001102315521495541
+          ]
+        }
+      },
+      "p_holm": 0.1055894410558944,
+      "significant": false
+    }
+  ],
+  "not_yet_available": [],
+  "sources": {
+    "Model 1": {
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "files": {
+        "42": {
+          "ranks_sha256": "ad3db23b3f4256ba62b65e7af2fef976cdffe1a8baf39f4ad19c13f855abe2b7",
+          "record_sha256": "3574f4c01365400238861e17d0417ad9cea9371e9dfeca74d82fbd7f9b2aaf41"
+        },
+        "43": {
+          "ranks_sha256": "a4412e6204807be250427eb178ff500dec3da7fdfb5628a93e872a0ac28d20fe",
+          "record_sha256": "f976ec28b8228944f3f0c47c000c2b1e94c1062f7528cb574e93a21868d51d77"
+        },
+        "44": {
+          "ranks_sha256": "d91a943609ef8aee415e72fa73d9b2abbdbf768cf6bc219e0a31120395e8a938",
+          "record_sha256": "043f16f202c36dcf50b615900c08fd977c2a21bbf5d62d825dc4d88331330977"
+        }
+      }
+    },
+    "Distillation only": {
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "files": {
+        "42": {
+          "ranks_sha256": "7dea0ee38bcfbf80dc76febcfb738432338b40f96a2510e498330aec968328e6",
+          "record_sha256": "7c2d4f5890ce333f45f1058656c791fec6bacfa739c44cf3bd1e746bae1e6754"
+        },
+        "43": {
+          "ranks_sha256": "3b133b0bfcba05926bf52f91b6b2a95ae0293ad8315ff250b15ca673a54c0029",
+          "record_sha256": "97e3f4fae0dc9702e09b79f164921c7738c079c897c497acc67db5aa6efb05f8"
+        },
+        "44": {
+          "ranks_sha256": "4c84e0bf3b77b9eab3361db817e35ce216b585dc49f675bfe791a01b87bc75ef",
+          "record_sha256": "2d3aca7d73caa2c1e79e9611f32567a5338c8beb6206cf37c2297bf48547e384"
+        }
+      }
+    },
+    "Centroid control": {
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "files": {
+        "42": {
+          "ranks_sha256": "c6d172092295c45bc9c8d7d379f668408ffcb339a34fdf0a7bd2046f57914c66",
+          "record_sha256": "d0aa099a1972176e0606684cbb842bdd15eaab2f98488283d2cb54c1da04bbd3"
+        },
+        "43": {
+          "ranks_sha256": "a98dcb1b21f3e4fcf4f0fda98f0333273abe582aa9d340d7bdb29a62c42a1c46",
+          "record_sha256": "a93559e810d62c695e028b77d917f476c83ba7f1fa57392945fed3caf20aacfd"
+        },
+        "44": {
+          "ranks_sha256": "5d126bd9b953e02322bc5ce838d7a7e61c9b8609a636a3e5bc4dbbce71087123",
+          "record_sha256": "21380b72b927f6aefa372f69dcfd06c5e1c144fe72d6a44d30690870b2917865"
+        }
+      }
+    },
+    "Shuffled control": {
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "files": {
+        "42": {
+          "ranks_sha256": "926454983ad4adda5b720d5ec82f100356feded999939b98fec239c90d94938c",
+          "record_sha256": "2caaca880679de5fc33c80fdb9a6a52e7a7aca5a14ebccb3364cd2d7e5cc119a"
+        },
+        "43": {
+          "ranks_sha256": "16e1d9af803862a3f5a156f065754695b469d248c638727665089d91c7f5b6bf",
+          "record_sha256": "c6488fc03db714db33b199b41acc9d1accd13eb145d904c9ef1185e0976d65c0"
+        },
+        "44": {
+          "ranks_sha256": "0fe66904251f887b9ddbdd60ded2fcea965564d63f8fcb4e8b50dfe6822d4587",
+          "record_sha256": "a148c14df165cac9fb238427427f59f25fcf28a6eb32976bf46594d6125696c5"
+        }
+      }
+    }
+  },
+  "code_sha256": "11f98f3bf2ede9226875e5c01a28a48bc169964746209833fceff07e3c20bad6",
+  "versions": {
+    "python": "3.11.18",
+    "numpy": "2.2.6",
+    "scipy": "1.17.1",
+    "pandas": "2.3.2"
+  },
+  "created_utc": "2026-12-05T23:03:37+00:00"
+}

@@ -57,12 +57,14 @@ against the Mac Model 0. A repeat of Model 1 on Colab was therefore not run.
 
 ## What these results do and do not show
 - Distillation toward the real user profile helps by about 20% (0.0458 to 0.0464 against 0.0381); the shuffled control stays at the Model 0 level (0.0376).
-- The LLM-written profile (distilled_e5) beats the no-LLM centroid control by only about 0.0002 on test, within seed variation. This comparison is post-hoc and not yet tested.
-- Item text adds about 0.0004 over distillation alone on every seed. Also post-hoc and not yet tested.
+- The LLM-written profile (distilled_e5) is about 0.0002 above the no-LLM centroid control on test, within seed variation. This comparison is post-hoc; the paired test (`significance_posthoc/`) finds no difference (+0.0002, 95% CI [-0.0004, +0.0008], Holm p = 0.51).
+- Item text adds about 0.0004 over distillation alone on every seed. Also post-hoc; the paired test (`significance_posthoc/`) gives +0.0004, 95% CI [+0.0001, +0.0007], Holm p = 0.038.
+- Model 1 against the centroid control is +0.0006 (95% CI [-0.0000, +0.0012], Holm p = 0.11, not significant), so the LLM-written profiles are not shown to add anything beyond a smooth user-specific target. Distillation only beats the shuffled control by +0.0084 (Holm p = 0.0004).
+- Second post-hoc set (`significance_posthoc2/`): Model 1 UMAP is below Model 1 (-0.0054, Holm p = 0.0002) and Item text only is above Model 0 (+0.0045, Holm p = 0.0002). Both sets are exploratory; Holm is applied within each set only.
 - Three seeds, one dataset, one split. Which arm is "Model 1" was chosen on validation but recorded after the test split was scored (see the amendment log).
 
 ## Layout
-`runs/` (grids, 15 final runs: summary, history, run configuration), `test_arms/` (test tables per arm), `significance_committed/`, `significance_mac_model0/`, `model0_mac/` (Mac Model 0 runs and test table).
+`runs/` (grids, 15 final runs: summary, history, run configuration), `test_arms/` (test tables per arm), `significance_committed/`, `significance_mac_model0/`, `significance_posthoc/` and `significance_posthoc2/` (exploratory post-hoc tests, not confirmatory), `model0_mac/` (Mac Model 0 runs and test table).
 
 ## Commands
 Training: `python run_model1.py final ...` (run kit outside Git; each run is `python -m src.training.train_model1 ... --seed S --optimizer Adam --device mps`).
