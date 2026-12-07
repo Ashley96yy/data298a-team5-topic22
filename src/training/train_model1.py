@@ -69,6 +69,17 @@ def cold_variant_inputs(processed_dir, data, limit_train_users=None, limit_val_u
     return sequences, val_users, {**data, 'sequences': frame}, profile_users, metadata
 
 
+def release_mps_cache_after(validate):
+    """Free PyTorch's cached Apple-GPU memory after each full-catalog validation. Memory only, no change to any value:
+    on a 16 GB Mac the validation cache otherwise leaves too little room for the next training epoch."""
+    def wrapped(model):
+        try:
+            return validate(model)
+        finally:
+            torch.mps.empty_cache()
+    return wrapped
+
+
 def check_optimizer(training, optimizer):
     """Same guard as src.training.train: the CLI optimizer must equal the configured one (older configs may omit it)."""
     if training.get('optimizer', optimizer) != optimizer:
@@ -299,6 +310,8 @@ def main():
                                    seed=args.seed, sliding_window=False, pin_memory=args.device == 'cuda')
         validate = make_shared_validator(evaluator, eval_data, device=args.device, batch_size=args.eval_batch_size,
                                          users=users)
+        if args.device == 'mps':
+            validate = release_mps_cache_after(validate)
         purpose = 'model1_profile_distillation'
         metadata = {'purpose': 'cold_start_variant_' + purpose if args.cold_start_variant else purpose,
                     'selection_split': 'val', 'selection_metric': 'NDCG@10',
