@@ -1,7 +1,7 @@
 """Transport contract tests; these do not claim live endpoint acceptance."""
 import json
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from src.agents.workflow import AgentError, ChatEndpoint
 
 class EndpointTests(unittest.TestCase):
@@ -14,6 +14,13 @@ class EndpointTests(unittest.TestCase):
         client.opener = Mock()
         client.opener.open.return_value = response
         return client
+
+    def test_timeout_configuration(self):
+        with patch.dict('os.environ', {'AGENT_BASE_URL':'https://example.invalid/v1', 'AGENT_TIMEOUT_SECONDS':'600'}):
+            self.assertEqual(ChatEndpoint.from_env().timeout, 600)
+            for value in ('0', '601', 'nan', 'inf', 'bad'):
+                with patch.dict('os.environ', {'AGENT_TIMEOUT_SECONDS':value}):
+                    with self.assertRaises(AgentError): ChatEndpoint.from_env()
 
     def test_chat_contract(self):
         client = self.endpoint({'choices':[{'finish_reason':'stop','message':{'content':'{"items": []}'}}]})

@@ -39,9 +39,15 @@ class ChatEndpoint:
 
     @classmethod
     def from_env(cls):
+        try:
+            timeout = float(os.environ.get('AGENT_TIMEOUT_SECONDS', '45'))
+        except ValueError:
+            raise AgentError('Timeout must be a number between 1 and 600 seconds.') from None
+        if not math.isfinite(timeout) or not 1 <= timeout <= 600:
+            raise AgentError('Timeout must be between 1 and 600 seconds.')
         return cls(os.environ.get('AGENT_BASE_URL', ''),
                    os.environ.get('AGENT_MODEL', 'Qwen/Qwen3.5-9B'),
-                   os.environ.get('AGENT_API_KEY', ''))
+                   os.environ.get('AGENT_API_KEY', ''), timeout=timeout)
 
     def _request(self, path, payload=None):
         headers = {'Content-Type': 'application/json'}
