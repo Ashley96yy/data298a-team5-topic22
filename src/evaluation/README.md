@@ -166,7 +166,7 @@ python -B -m src.evaluation.failure_study --processed data/processed \
   --output results/failure_study/model0
 ```
 
-Model 0 results: `docs/project_notes/failure_study_model0_20261126`.
+Model 0 results: `docs/project_notes/failure_study_model0_20261126`. Model 1 results: `docs/project_notes/failure_study_model1_20261206`.
 
 ## Significance tests
 
