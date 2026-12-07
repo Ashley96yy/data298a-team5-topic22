@@ -1,7 +1,7 @@
 """Three LLM roles, one optional revision, deterministic evidence validation.
 
-Catalog retrieval is lexical over the existing frozen display artifacts, not a
-live DuckDB query or MiniLM search. Model 1 supplies scores, not language output.
+Catalog retrieval is lexical by default; an optional verified MiniLM index
+provides a vector shortlist. Model 1 supplies scores, not language output.
 """
 import json
 import math
@@ -147,13 +147,13 @@ def validate_plan(plan, categories):
     return dict(terms=terms, unsupported=unsupported, category=category, max_price=_price(plan['max_price']))
 
 
-def retrieve(rec, history, plan, max_price=None, category=None):
+def retrieve(rec, history, plan, max_price=None, category=None, vector_scores=None):
     """Agent 1's bounded tool: filter catalog, then Agent 2 gets Model 1 scores."""
     import numpy as np
     catalog = rec.items
     mask = ~catalog['item_idx'].isin(history)
     hay = (catalog['title'].fillna('') + ' ' + catalog['brand'].fillna('')).str.casefold()
-    for term in plan['terms']:
+    for term in (plan['terms'] if vector_scores is None else []):
         mask &= hay.str.contains(term.casefold(), regex=False)
     bounds = [v for v in (max_price, plan['max_price']) if v is not None]
     if bounds:
@@ -162,6 +162,8 @@ def retrieve(rec, history, plan, max_price=None, category=None):
     for cat in (category, plan['category']):
         if cat:
             mask &= catalog['cat_l2'] == cat
+    if vector_scores is not None:
+        mask &= catalog['item_idx'].isin(vector_scores)
     eligible = set(int(i) for i in catalog.loc[mask, 'item_idx'])
     if not eligible:
         return []
@@ -181,6 +183,8 @@ def retrieve(rec, history, plan, max_price=None, category=None):
             'price': price if math.isfinite(price) and price >= 0 else None,
             'model1_score': float(row['score']),
             'source': f"frozen_catalog:item_idx={int(row['item_idx'])}"})
+        if vector_scores is not None:
+            candidates[-1]['retrieval_score'] = vector_scores[int(row['item_idx'])]
         if len(candidates) == 24:
             break
     return candidates
@@ -218,7 +222,7 @@ def validate_review(review):
     return review
 
 
-def run_workflow(rec, llm, history, request, k=5, max_price=None, category=None, on_event=None):
+def run_workflow(rec, llm, history, request, k=5, max_price=None, category=None, on_event=None, retrieval_index=None):
     result = Outcome()
     def event(role, kind, data):
         row = dict(role=role, kind=kind, **data)
@@ -259,10 +263,14 @@ def run_workflow(rec, llm, history, request, k=5, max_price=None, category=None,
         if plan['unsupported']:
             result.message = 'No verified match: this request needs evidence beyond catalog title, brand, category and price.'
             return result
-        candidates = retrieve(rec, history, plan, max_price, category)
+        vector_scores = None
+        if retrieval_index is not None:
+            from src.agents.vector_retrieval import shortlist
+            vector_scores = shortlist(retrieval_index, rec, history, request, plan, max_price, category)
+        candidates = retrieve(rec, history, plan, max_price, category, vector_scores)
         result.candidates = candidates
         event('Retrieval + Model 1 adapter', 'tool', {'status':'completed','candidate_count':len(candidates),
-              'retrieval':'literal title/brand filters over frozen catalog; Model 1 score order'})
+              'retrieval':('MiniLM vector shortlist; Model 1 reranking' if retrieval_index is not None else 'literal title/brand filters over frozen catalog; Model 1 score order')})
         if not candidates:
             result.message = 'No matching products satisfy these filters; constraints were not relaxed.'
             return result

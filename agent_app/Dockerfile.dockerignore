@@ -1,0 +1,11 @@
+**
+!app/
+!app/requirements.txt
+!app/requirements-sasrec.txt
+!agent_app/
+!agent_app/requirements.txt
+!agent_app/Studio.py
+!src/
+!src/**
+!scripts/
+!scripts/run_agent_studio.sh

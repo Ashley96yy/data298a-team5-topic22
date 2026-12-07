@@ -1,0 +1,3 @@
+# Separate demo environment; do not install into the original running app.
+-r ../app/requirements-sasrec.txt
+sentence-transformers==5.1.2

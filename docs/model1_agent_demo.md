@@ -12,8 +12,9 @@ validation → result. A rejection permits one recommendation revision and one
 final critic check (three calls normally, at most five). Python is the controller,
 not a fourth agent. Qwen is the language backend, not the trained Model 1 scorer.
 
-This minimal demo retrieves with literal title/brand filters from the frozen
-catalog. It does not use DuckDB or the MiniLM vector index. It does not implement
+The original Agent Demo page retrieves with literal title/brand filters from the frozen
+catalog. The separate Studio additionally supports the MiniLM vector index, as
+described below. Neither page queries DuckDB directly. It does not implement
 Models 2–4. Reasons are exact catalog fields selected by the recommendation agent;
 source identifiers refer to catalog rows, not verified external citations.
 Ingredient, medical and current-price requirements cannot be verified. Unknown
@@ -68,3 +69,83 @@ mode. Live acceptance still requires real artifacts and a reachable Qwen server:
 A critic verdict is a model judgment, not proof of factual completeness. Request
 interpretation remains model-dependent; deterministic checks enforce the selected
 catalog IDs, explicit UI filters and available evidence fields.
+
+## Standalone colorful studio (recommended)
+
+`agent_app/Studio.py` is a separate application, not a replacement for the
+original page. `scripts/run_agent_studio.sh` starts it on localhost port **8502**
+with a light green/lavender theme. Port **8501** and the original container stay
+untouched. Model 1 and index files are read-only inputs. History and results use
+separate session keys. Changing a request, history, filter or consent clears stale
+results. No fake products or generated responses are used in production.
+
+The studio supports the existing MiniLM `ItemIndex`. Set `AGENT_INDEX_DIR` to its
+folder containing `index_meta.json`, `items.parquet` and `embeddings.npy`. Loading
+checks index checksums and matches IDs, titles, brands, categories and prices to
+the Model 1 catalog. The index's pinned encoder encodes the request; up to 100
+semantic hits are shortlisted, filtered and reranked by Model 1; at most 24 reach
+the agents. Semantic similarity is not proof of preference satisfaction: the
+critic still reviews the original request. Without AGENT_INDEX_DIR, the UI labels
+retrieval as catalog text search. A configured but invalid index fails rather
+than silently reverting. DuckDB remains the project's warehouse; this demo does
+not need to query it to use the exported, verified item index.
+
+For an isolated EC2 deployment, use a NEW checkout and NEW container:
+
+```bash
+git clone --branch abhinita/model1-three-agent-demo --single-branch \
+  https://github.com/Ashley96yy/data298a-team5-topic22.git \
+  "$HOME/data298-agent-studio"
+cd "$HOME/data298-agent-studio"
+sudo docker build -f agent_app/Dockerfile -t team5-agent-studio:demo .
+```
+
+Create a private environment file outside the repository, with permissions 600:
+
+```text
+DEMO_ARTIFACTS=/artifacts
+MODEL1_CHECKPOINT=/models/distilled_text_e5_s43/best.pt
+MODEL1_CHECKPOINT_SHA256=fb02f5390d02f0ecc003c560783f5452af393865be2bc0249eeb558750f24f5b
+AGENT_BASE_URL=https://YOUR-ACTUAL-ENDPOINT/v1
+AGENT_MODEL=Qwen/Qwen3.5-9B
+AGENT_API_KEY=YOUR-KEY-IF-REQUIRED
+AGENT_INDEX_DIR=/index
+```
+
+Replace placeholders; omit AGENT_API_KEY for an endpoint that needs no key.
+Omit AGENT_INDEX_DIR and its mount to use catalog text search. The checkpoint
+hash above is the previously verified project checkpoint, not an arbitrary file.
+Confirm all host directories exist before launching; use the actual index path:
+
+```bash
+sudo docker run -d --name team5-agent-studio \
+  -p 8502:8502 --env-file "$HOME/agent-studio.env" \
+  --mount type=bind,src="$HOME/data298-deployment/demo-artifacts",dst=/artifacts,readonly \
+  --mount type=bind,src="$HOME/data298-deployment/models",dst=/models,readonly \
+  --mount type=bind,src=/ABSOLUTE/PATH/TO/VERIFIED/INDEX,dst=/index,readonly \
+  team5-agent-studio:demo
+```
+
+Confirm artifact locations on your instance; this command deliberately uses a
+new container name. Allow inbound TCP 8502 only from demo viewers' public IPs.
+Open `http://CURRENT-EC2-IP:8502`. Use a remote HTTPS Qwen endpoint: localhost
+inside this container is the container itself. Model weights/encoder downloads
+and this additional process need RAM/disk headroom; check availability before
+running alongside the existing app. The container image and real artifacts have
+not been exercised on EC2 by the local fixture tests.
+
+Stop only the separate app if needed:
+
+```bash
+sudo docker stop team5-agent-studio
+```
+
+UI and retrieval checks:
+
+```bash
+python3 -m unittest tests.test_agent_workflow tests.test_agent_endpoint \
+  tests.test_agent_vectors tests.test_agent_studio tests.test_item_index -v
+```
+
+UI tests inject fixtures in the test process only. They validate UI interactions,
+not a live Model 1 checkpoint, downloaded MiniLM encoder or real Qwen response.
