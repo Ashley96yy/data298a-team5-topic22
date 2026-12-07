@@ -11,6 +11,12 @@ Add --item-text-embeddings DIR to train the student as a TextSASRec (frozen item
 src.models.text_sasrec) instead of a plain SASRec; the distillation is unchanged. DIR is an artifact written by
 src.data.item_embeddings and is checked against the frozen dataset before training.
 Smoke test of the plumbing on synthetic data only (never a result):   --synthetic-smoke --output-dir /tmp/m1_smoke
+
+Add --cold-start-variant to train on the cold-start variant of notebook 05 (cold products removed from every training
+sequence, cold validation targets blanked), for the cold-start row of docs/metrics_commitment.md. The profiles were
+written from the main training histories, so a user whose main history contains a cold product could carry it in the
+profile. Those users get no distillation target (recommendation loss only), and the reducer is fit on the remaining
+users. Item text of cold products is kept: product text exists for a new product before anyone buys it.
 """
 import argparse
 import hashlib
@@ -34,6 +40,33 @@ from src.training.train import TIE_POLICY, code_provenance, resolve_config
 from src.training.trainer import TrainingSettings, fit, make_shared_validator, seed_everything
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def cold_profile_exclusions(main_sequences, cold_items):
+    """Users whose MAIN training history contains a cold product: their profile could describe it."""
+    cold = set(int(i) for i in cold_items)
+    has_cold = main_sequences.train_items.apply(lambda items: any(int(i) in cold for i in items))
+    return np.sort(main_sequences.user_idx[has_cold].to_numpy())
+
+
+def cold_variant_inputs(processed_dir, data, limit_train_users=None, limit_val_users=None):
+    """Training sequences, validation users, validator data and metadata for the cold-start variant."""
+    from src.evaluation import cold_start_data as cold
+    from src.evaluation.common import COLD_FILES, verify_files
+
+    cold_hashes = verify_files(Path(processed_dir), COLD_FILES)
+    variant = cold.load_cold_variant(processed_dir, data)
+    frame = variant['frame'][cold.COLUMNS]
+    sequences = frame.iloc[:limit_train_users] if limit_train_users else frame
+    val_users = cold.validation_users(frame)[:limit_val_users]
+    excluded = cold_profile_exclusions(data['sequences'], variant['cold_items'])
+    profile_users = np.setdiff1d(sequences.user_idx.to_numpy(), excluded)
+    metadata = {'variant': 'cold_start', 'cold_files': cold_hashes,
+                'cold_profile_policy': {
+                    'rule': 'no distillation target for users whose main training history contains a cold product',
+                    'users_excluded': int(len(excluded)),
+                    'excluded_users_sha256': hashlib.sha256(excluded.astype(np.int64).tobytes()).hexdigest()}}
+    return sequences, val_users, {**data, 'sequences': frame}, profile_users, metadata
 
 
 def check_optimizer(training, optimizer):
@@ -214,10 +247,14 @@ def main():
     parser.add_argument('--limit-val-users', type=int)
     parser.add_argument('--min-delta', type=float, default=0.0)
     parser.add_argument('--synthetic-smoke', action='store_true')
+    parser.add_argument('--cold-start-variant', action='store_true',
+                        help='train on the cold-start variant (cold products removed); see the module docstring')
     args = parser.parse_args()
     if args.synthetic_smoke and args.item_text_embeddings:
         parser.error('--synthetic-smoke trains a plain SASRec on synthetic data and does not use --item-text-embeddings; '
                      'drop one of them')
+    if args.synthetic_smoke and args.cold_start_variant:
+        parser.error('--synthetic-smoke does not use the frozen data, so it cannot use --cold-start-variant')
     if args.synthetic_smoke:
         summary = synthetic_model1_smoke(args.output_dir)
         print('Synthetic Model 1 smoke: PASS (plumbing only, not a result):', summary['best_epoch'])
@@ -238,11 +275,17 @@ def main():
             learning_rate=hyper['learning_rate'], weight_decay=training['weight_decay'], seed=args.seed,
             device=args.device, min_delta=args.min_delta)
         evaluator, data, hashes = load_verified_data(config['data']['processed_dir'], config)
-        sequences = data['sequences'].iloc[:args.limit_train_users] if args.limit_train_users else data['sequences']
-        users = data['sequences'].user_idx.iloc[:args.limit_val_users].to_numpy()
+        variant_metadata, eval_data = {}, data
+        if args.cold_start_variant:
+            sequences, users, eval_data, profile_users, variant_metadata = cold_variant_inputs(
+                config['data']['processed_dir'], data, args.limit_train_users, args.limit_val_users)
+        else:
+            sequences = data['sequences'].iloc[:args.limit_train_users] if args.limit_train_users else data['sequences']
+            users = data['sequences'].user_idx.iloc[:args.limit_val_users].to_numpy()
+            profile_users = sequences.user_idx.to_numpy()
         profile = read_profile_file(args.targets)                       # synthetic profiles are refused here
         targets, reducer = build_targets(profile, data['n_users'], hyper['hidden_size'],
-                                         users=sequences.user_idx.to_numpy(), reduction=args.reducer,
+                                         users=profile_users, reduction=args.reducer,
                                          umap_seed=args.umap_seed, reduced_cache=args.reduced_targets_cache)
         embedding_metadata = None
         if args.item_text_embeddings:
@@ -254,8 +297,11 @@ def main():
         model = SASRec(data['n_items'], **shape) if embedding_metadata is None else TextSASRec(data['n_items'], vectors, **shape)
         loaders = make_dataloaders(sequences, max_len=data['max_seq_len'], batch_size=training['batch_size'],
                                    seed=args.seed, sliding_window=False, pin_memory=args.device == 'cuda')
-        validate = make_shared_validator(evaluator, data, device=args.device, batch_size=args.eval_batch_size, users=users)
-        metadata = {'purpose': 'model1_profile_distillation', 'selection_split': 'val', 'selection_metric': 'NDCG@10',
+        validate = make_shared_validator(evaluator, eval_data, device=args.device, batch_size=args.eval_batch_size,
+                                         users=users)
+        purpose = 'model1_profile_distillation'
+        metadata = {'purpose': 'cold_start_variant_' + purpose if args.cold_start_variant else purpose,
+                    'selection_split': 'val', 'selection_metric': 'NDCG@10',
                     'sampled': False, 'tie_policy': TIE_POLICY.copy(), 'test_evaluated': False,
                     'model_hyperparameters': hyper, 'model_layers': training['num_layers'],
                     'model_heads': training['num_heads'], 'max_seq_len': data['max_seq_len'],
@@ -263,7 +309,10 @@ def main():
                     'eval_batch_size': args.eval_batch_size, 'sliding_window': False,
                     'manifest_sha256': digest(Path(config['data']['processed_dir']) / 'manifest.json'),
                     'verified_files': hashes, **distill_metadata(profile, targets, schedule, hyper['hidden_size'], reducer),
-                    **code_provenance()}
+                    **variant_metadata, **code_provenance()}
+        if args.cold_start_variant:
+            for name in ('src/evaluation/cold_start_data.py', 'src/evaluation/common.py'):
+                metadata['source_sha256'][name] = digest(ROOT / name)
         if embedding_metadata is not None:
             metadata.update(text_model_metadata(model, embedding_metadata))
             for name in ('src/models/text_sasrec.py', 'src/data/item_embeddings.py', 'src/data/verified_embeddings.py'):

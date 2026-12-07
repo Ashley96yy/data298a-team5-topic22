@@ -13,11 +13,54 @@ from src.data.verified_embeddings import load_verified_embeddings
 from src.data.profile_file import write_profile_file, read_profile_file
 from src.models.text_sasrec import load_text_checkpoint
 from src.models.distill import DistillLog
-from src.training.train_model1 import (build_targets, check_optimizer, make_schedule, synthetic_model1_smoke,
-                                      targets_sha256, write_synthetic_profile)
+from src.training.train_model1 import (build_targets, check_optimizer, cold_profile_exclusions, cold_variant_inputs,
+                                      make_schedule, synthetic_model1_smoke, targets_sha256, write_synthetic_profile)
+from tests.test_evaluation import INFO, cold_frame, main_sequences, synthetic_data, write_cold_files
 
 
 HAS_UMAP = importlib.util.find_spec('umap') is not None
+
+
+class ColdStartVariantTests(unittest.TestCase):
+    """Items 9 and 10 are cold; user 2's main history holds item 10, user 1 only lost a cold validation item."""
+
+    def processed(self, tmp):
+        write_cold_files(tmp, cold_frame(), [9, 10], INFO)
+        names = ['cold_start/cold_items.npy', 'cold_start/cold_sequences.parquet', 'cold_start/cold_start_info.json']
+        manifest = {'processed_files': {n: {'sha256': digest(Path(tmp) / n)} for n in names}}
+        (Path(tmp) / 'manifest.json').write_text(json.dumps(manifest))
+        return tmp
+
+    def test_only_users_with_a_cold_product_in_their_main_history_lose_the_profile(self):
+        np.testing.assert_array_equal(cold_profile_exclusions(main_sequences(), [9, 10]), [2])
+
+    def test_inputs_use_the_cold_sequences_and_drop_only_those_profiles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = synthetic_data(main_sequences())
+            sequences, val_users, eval_data, profile_users, metadata = cold_variant_inputs(self.processed(tmp), data)
+        self.assertEqual(list(sequences.train_items.iloc[2]), [3, 5, 6])          # cold item 10 removed
+        np.testing.assert_array_equal(val_users, [0, 2, 3])                         # user 1 lost its validation case
+        np.testing.assert_array_equal(profile_users, [0, 1, 3])
+        self.assertEqual(metadata['variant'], 'cold_start')
+        self.assertEqual(metadata['cold_profile_policy']['users_excluded'], 1)
+        self.assertEqual(sorted(metadata['cold_files']), ['cold_start/cold_items.npy', 'cold_start/cold_sequences.parquet',
+                                                         'cold_start/cold_start_info.json'])
+        self.assertEqual(int(eval_data['sequences'].val_item.iloc[1]), -1)
+
+    def test_changed_cold_files_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            processed = self.processed(tmp)
+            np.save(Path(tmp) / 'cold_start/cold_items.npy', np.asarray([9], dtype=np.int32))
+            with self.assertRaises(ValueError):
+                cold_variant_inputs(processed, synthetic_data(main_sequences()))
+
+    def test_cold_targets_cover_only_the_kept_users(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = synthetic_data(main_sequences())
+            _, _, _, profile_users, _ = cold_variant_inputs(self.processed(tmp), data)
+        profile = {'user_idx': np.arange(4), 'embeddings': np.random.default_rng(0).normal(size=(4, 6)), 'sha256': 'x'}
+        targets, _ = build_targets(profile, 4, 2, users=profile_users)
+        self.assertEqual(targets.valid.tolist(), [True, True, False, True])
 
 
 class ScheduleTests(unittest.TestCase):

@@ -267,5 +267,71 @@ class LoadingTests(unittest.TestCase):
             S.load_baselines(baselines)
 
 
+
+class ColdStartTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.users = np.array([3, 7, 11, 20, 31, 40])
+        self.candidates = np.array([1000, 900, 950, 1000, 980, 1000])
+
+    def write(self, name, seed, ranks, recorded=None, users=None):
+        users = self.users if users is None else users
+        ranks = np.asarray(ranks, dtype=float)
+        rel = float((ranks / self.candidates).mean()) if recorded is None else recorded
+        record = {'seed': seed, 'cold': {'mean_relative_rank': rel},
+                  'cold_ranks': {'user_idx': list(map(int, users[::-1])), 'ranks': list(ranks[::-1])}}
+        path = self.root / f'{name}_{seed}.json'
+        path.write_text(json.dumps(record))
+        return path
+
+    def records(self, name, ranks_by_seed):
+        return [self.write(name, s, ranks_by_seed[s]) for s in S.SEEDS]
+
+    def test_relative_rank_is_averaged_over_seeds_per_case(self):
+        ranks = {42: [10, 450, 950, 1, 500, 999], 43: [20, 450, 950, 3, 500, 999], 44: [30, 450, 950, 5, 500, 999]}
+        averaged, info = S.load_cold_records(self.records('m', ranks), self.users, self.candidates)
+        expected = np.mean([np.asarray(ranks[s]) / self.candidates for s in S.SEEDS], axis=0)
+        np.testing.assert_allclose(averaged['relative_rank'], expected)
+        self.assertEqual(info['seeds'], [42, 43, 44])
+
+    def test_ranks_that_do_not_reproduce_the_record_are_refused(self):
+        paths = self.records('m', {s: [5, 5, 5, 5, 5, 5] for s in S.SEEDS})
+        paths[0] = self.write('bad', 42, [5, 5, 5, 5, 5, 5], recorded=0.9)
+        with self.assertRaisesRegex(ValueError, 'reproduce'):
+            S.load_cold_records(paths, self.users, self.candidates)
+
+    def test_other_users_or_seeds_are_refused(self):
+        paths = self.records('m', {s: [5] * 6 for s in S.SEEDS})
+        with self.assertRaisesRegex(ValueError, 'users differ'):
+            S.load_cold_records(paths, self.users + 1, self.candidates)
+        with self.assertRaisesRegex(ValueError, 'seeds'):
+            S.load_cold_records(paths[:2], self.users, self.candidates)
+
+    def test_identical_models_give_p_one(self):
+        a, _ = S.load_cold_records(self.records('m', {s: [100, 200, 300, 400, 500, 600] for s in S.SEEDS}),
+                                   self.users, self.candidates)
+        row = S.cold_compare(a, a, n_permutations=500, n_resamples=500)
+        self.assertEqual(row['difference'], 0.0)
+        self.assertEqual(row['p_value'], 1.0)
+
+    def test_better_ranks_give_a_negative_difference(self):
+        self.users = np.arange(60)
+        self.candidates = np.full(60, 1000)
+        rng = np.random.default_rng(1)
+        worse = {s: rng.integers(800, 1000, size=60) for s in S.SEEDS}
+        better = {s: worse[s] - rng.integers(300, 500, size=60) for s in S.SEEDS}
+        a, _ = S.load_cold_records(self.records('a', better), self.users, self.candidates)
+        b, _ = S.load_cold_records(self.records('b', worse), self.users, self.candidates)
+        row = S.cold_compare(a, b, n_permutations=2000, n_resamples=2000)
+        self.assertLess(row['difference'], 0)
+        self.assertLess(row['ci95'][1], 0)
+        self.assertTrue(row['significant'])
+
+    def test_cold_command_needs_both_models(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stdout(io.StringIO()):
+            S.main(['cold', '--model', 'Model 0=a.json,b.json,c.json', '--output', str(self.root / 'x')])
+
 if __name__ == '__main__':
     unittest.main()

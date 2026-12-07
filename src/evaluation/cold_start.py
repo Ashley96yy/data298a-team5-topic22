@@ -1,9 +1,10 @@
-"""Part F: can Model 0 recommend products it never saw in training?
+"""Part F: can Model 0 and Model 1 recommend products they never saw in training?
 
 Subcommands:
   reference  popularity and chance level on cold and warm test cases (no PyTorch needed)
   train      train Model 0 on the cold-variant sequences, with the settings of a main run
-  evaluate   score cold and warm test cases for one or more cold-variant runs (seeds)
+  evaluate   score cold and warm test cases for one or more cold-variant runs (seeds); Model 0 runs from `train`,
+             Model 1 runs from `python -m src.training.train_model1 ... --cold-start-variant`
 
 Cold cases are the 1,142 users whose test item is a cold product. Warm cases are
 every other user, scored by the SAME cold-variant model, as the control group.
@@ -149,8 +150,7 @@ def train_variant(args):
 
 
 def evaluate_variant(run_dir, run, evaluator, data, variant, item_cat, device):
-    from src.evaluation.multi_seed import VALIDATION_TOLERANCE, build_model, scorer
-    from src.training.trainer import load_best
+    from src.evaluation.multi_seed import VALIDATION_TOLERANCE, load_checkpoint_model, scorer
 
     run_dir = Path(run_dir)
     training, metadata, summary = run
@@ -162,10 +162,8 @@ def evaluate_variant(run_dir, run, evaluator, data, variant, item_cat, device):
             raise ValueError(f'{run_dir}/best.pt changed after its cold-start evaluation')
         print(f'seed {training["seed"]}: reusing existing cold-start evaluation')
         return record
-    model = build_model(metadata, data['n_items'])
-    checkpoint = load_best(model, run_dir / 'best.pt', device=device)
-    if checkpoint['metadata'] != metadata or checkpoint['epoch'] != summary['best_epoch']:
-        raise ValueError(f'{run_dir}/best.pt does not belong to this run')
+    # SASRec (Model 0, distillation only) or TextSASRec (item-text arms); checks metadata and best epoch.
+    model, model_class = load_checkpoint_model(run_dir, metadata, summary, data['n_items'], device)
     score_fn = scorer(model, data['n_items'], device)
     frame = variant['frame']
     val_users = cold.validation_users(frame)[:metadata['validation_users']]
@@ -185,7 +183,7 @@ def evaluate_variant(run_dir, run, evaluator, data, variant, item_cat, device):
         if name == 'cold':
             cold_ranks = {'user_idx': result['user_idx'], 'ranks': result['ranks']}
     record = {'seed': training['seed'], 'run_dir': str(run_dir), 'checkpoint_sha256': checkpoint_sha256,
-              'best_epoch': summary['best_epoch'], 'purpose': metadata['purpose'],
+              'best_epoch': summary['best_epoch'], 'purpose': metadata['purpose'], 'model_class': model_class,
               'validation_check': {'saved_NDCG@10': summary['best_validation_NDCG@10'],
                                    'recomputed_NDCG@10': val['metrics']['NDCG@10'], 'gap': gap},
               'cold': results['cold'], 'warm': results['warm'], 'cold_ranks': cold_ranks,
