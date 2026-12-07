@@ -7,6 +7,7 @@ model returns real recommendations (not a notebook, not hard-coded), and a data 
 | Piece | Where | What it does |
 |---|---|---|
 | Recommender page | `app/Recommendations.py`, `src/serving/recommend.py` | Search products, build a history (or load a real user's history), get live top-k from the full 25,903-item catalog. Popularity and last-item Markov work with the baseline dependencies; the optional SASRec adapter registers a verified checkpoint. A verified profile-distilled Model 1 student can also be registered, with or without item-text fusion. |
+| Guardrails and retrieval on the recommender page | `src/serving/guarded.py`, `src/guardrails/basic.py`, `src/retrieval/item_index.py` | Every request goes through the basic guardrails: malformed requests are rejected with a reason code, an empty history gets popularity, only the latest 50 items reach the model, and the output is cleaned and filled from popularity if short. The rejection log keeps only a request id, a reason code and a time. With `ITEM_INDEX_DIR` set, a third section searches the product text by description (MiniLM, price and category filters) or by closeness to the user's history. |
 | Pipeline monitor page | `app/pages/1_Pipeline_monitor.py`, `src/serving/monitor.py` | Shows the newest pipeline run: stage volumes, cleaning rules and rows removed, 5-core iterations, leakage and quality checks, notebook timings. Every value is read from run files. |
 | Pipeline runner | `pipeline/run_pipeline.py` | Runs notebooks 01 to 07 headlessly (they find their data folder through `RECSYS_BASE`, so no notebook is edited), writes a run record and `run_status.json`, stops at the first failure and records it. |
 | Cloud workflow | `.github/workflows/pipeline.yml` | Manual GitHub Actions trigger; review snippets skipped by default. Keeps the run record and execution log for seven days, including failures. No schedule is enabled. |
@@ -125,10 +126,15 @@ Hosted app: connect the private repository to a free host such as Streamlit Comm
 `app/Recommendations.py`, Python 3.11, requirements `app/requirements.txt` (check how the host chooses between the root and
 `app/` requirements files; the root one pulls in torch). Provision verified `app/artifacts/` privately on the host (about 3 MB), or set `DEMO_ARTIFACTS`. Keep generated data and model weights out of Git.
 
+## Item-text retrieval (optional)
+Set `ITEM_INDEX_DIR` to a verified `item_index_minilm_v1` folder (see `src/retrieval/item_index.py`) before starting Streamlit.
+Text queries also need `sentence-transformers` (see `requirements-item-text.txt`); closeness-to-history search needs only numpy and pandas.
+Without the variable the app runs as before and the section says retrieval is not loaded.
+
 ## Tested, and not tested
-Tested: recommender logic and both pages with Streamlit's headless test runner; the pipeline runner with stand-in notebooks
+Tested: recommender logic and both pages with Streamlit's headless test runner; the guardrail wiring and the retrieval section on a small synthetic catalog (`tests/test_app_guardrails.py`); the pipeline runner with stand-in notebooks
 (success, failure, skipped reviews, incomplete record); the real `jupyter nbconvert` command on a toy notebook with `RECSYS_BASE`.
-Not tested: running the seven real notebooks on a GitHub runner (do one manual run and read the log), the hosted deployment,
+Not tested: the retrieval section with the real MiniLM index and text queries, the app with real checkpoints and the new guardrail wiring together, running the seven real notebooks on a GitHub runner (do one manual run and read the log), the hosted deployment,
 and how the pages look in a browser.
 
 ## Known limits and decisions

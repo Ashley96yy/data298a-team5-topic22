@@ -19,3 +19,7 @@ For the distilled Model 1 student, set `MODEL1_CHECKPOINT` and
 `MODEL1_CHECKPOINT_SHA256`. Plain and item-text students are supported; both use
 verified frozen-data artifacts. `DEMO_ARTIFACTS` optionally selects a private
 artifact directory. See `docs/demo.md` for the DAT-90 acceptance checklist.
+
+Every request goes through the basic guardrails (`src/guardrails/basic.py`). To add item-text retrieval, set
+`ITEM_INDEX_DIR` to a verified `item_index_minilm_v1` folder; text queries need `requirements-item-text.txt`.
+The multi-agent controller is a design only and is not part of the app.

@@ -2,6 +2,8 @@
 
 Run locally from the repository root:   streamlit run app/Recommendations.py
 Recommendations are computed live from small artifacts built from the frozen dataset (see src/serving/recommend.py).
+Every request goes through the basic guardrails (src/guardrails/basic.py). Optional: item-text retrieval
+(set ITEM_INDEX_DIR, see src/retrieval/item_index.py) next to the SASRec / Model 1 checkpoints.
 """
 import sys
 import os
@@ -11,6 +13,8 @@ import streamlit as st
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from src.guardrails.basic import RejectionLog  # noqa: E402
+from src.serving.guarded import explain, guarded_table  # noqa: E402
 from src.serving.recommend import Recommender  # noqa: E402
 
 st.set_page_config(page_title='Skin care recommender', layout='wide')
@@ -37,9 +41,22 @@ def load_recommender():
     return recommender
 
 
+@st.cache_resource
+def load_index():
+    """Optional item-text retrieval index (MiniLM, 25,903 products). Returns (index, note)."""
+    folder = os.environ.get('ITEM_INDEX_DIR')
+    if not folder:
+        return None, 'not loaded (set ITEM_INDEX_DIR)'
+    from src.retrieval.item_index import ItemIndex
+    return ItemIndex.load(folder), 'loaded'
+
+
 rec = load_recommender()
+index, index_note = load_index()
 if 'history' not in st.session_state:
     st.session_state.history = []
+if 'rejections' not in st.session_state:
+    st.session_state.rejections = RejectionLog()      # holds only request id, reason code and time
 
 
 def add_item(item_idx):
@@ -71,6 +88,13 @@ with st.sidebar:
     k = st.slider('Number of recommendations', 3, 20, 10)
     st.button('Load a real example user', on_click=load_example)
     st.button('Clear my history', on_click=lambda: st.session_state.update(history=[]))
+    with st.expander('What is loaded in this app'):
+        for name in ('popularity', 'markov', 'sasrec', 'model1'):
+            st.write(f"- **{name}**: {'loaded' if name in rec.methods else 'not loaded'}")
+        st.write('- **guardrails**: on for every request')
+        st.write(f'- **item-text retrieval**: {index_note}')
+        st.caption('sasrec and model1 load when their checkpoint and SHA-256 variables are set. '
+                   'The multi-agent controller is a design only and is not part of this app.')
 
 left, right = st.columns([1, 1.4])
 with left:
@@ -94,12 +118,61 @@ with right:
     history = st.session_state.history
     if not history:
         st.caption('With no history the system shows the most popular products (cold start).')
-    result = rec.recommend(history, method if history else 'popularity', k)
-    table = result.rename(columns={'cat_l2': 'category', 'price_num': 'price'})[['rank', 'title', 'brand', 'category', 'price']]
+    table, info = guarded_table(rec, history, method if history else 'popularity', k, log=st.session_state.rejections)
+    if not info['ok']:
+        st.error(' '.join(explain(info['reason_codes'])))
+    else:
+        for line in explain(info['reason_codes']):
+            if line.startswith('No history yet'):
+                continue                                   # already shown above the table
+            st.info(line)
+    table = table.rename(columns={'cat_l2': 'category', 'price_num': 'price'})[['rank', 'title', 'brand', 'category', 'price']]
     table['price'] = table['price'].map(lambda p: f'${p:.2f}' if p == p else 'n/a')   # NaN means no price in the data
     st.dataframe(table, hide_index=True, width='stretch', column_config={
         'rank': st.column_config.NumberColumn('rank', width='small'),
         'title': st.column_config.TextColumn('title', width='medium'),
         'price': st.column_config.TextColumn('price', width='small'),
     })
-    st.caption(f'Method: {method if history else "popularity"} · history length: {len(history)}')
+    st.caption(f'Method: {method if history else "popularity"} · history length: {len(history)} · '
+               f'request id: {info["request_id"][:8]}')
+    with st.expander('Guardrail log (reason codes only)'):
+        counts = st.session_state.rejections.counts()
+        if counts:
+            st.json(counts)
+        else:
+            st.caption('Nothing logged yet. The log never stores the history, product titles or any text.')
+
+st.divider()
+st.subheader('3. Search the catalog by description (item-text retrieval)')
+if index is None:
+    st.caption(f'Item-text retrieval is {index_note}. It searches the product text with a MiniLM encoder and '
+               'supports price and category filters.')
+else:
+    rcols = st.columns([3, 1, 2])
+    text = rcols[0].text_input('Describe what you want', placeholder='gentle moisturizer for dry skin', key='retrieval_text')
+    price_max = rcols[1].number_input('Max price ($)', min_value=0.0, value=0.0, step=5.0,
+                                      help='0 means no price limit. Products without a price are left out when a limit is set.')
+    cats = ['(any)'] + index.categories(2)['cat_l2'].tolist()
+    category = rcols[2].selectbox('Category', cats)
+    filters = {}
+    if price_max > 0:
+        filters['price_max'] = float(price_max)
+    if category != '(any)':
+        filters['categories'] = category
+    hits = None
+    if text.strip():
+        hits = index.search(text, k=10, exclude_items=history, **filters)
+        st.caption('Closest products to your description.')
+    elif history:
+        rows = [index.row_of[i] for i in history if i in index.row_of]
+        if rows:
+            hits = index.search_vector(index.embeddings[rows].mean(axis=0), k=10, exclude_items=history, **filters)
+            st.caption('No description typed: showing products whose text is closest to your history.')
+    if hits is None:
+        st.caption('Type a description, or pick products above to see similar items.')
+    elif hits.empty:
+        st.warning('No product matches these filters.')
+    else:
+        view = hits.rename(columns={'cat_l2': 'category', 'price_num': 'price'})[['rank', 'title', 'brand', 'category', 'price', 'score']]
+        view['price'] = view['price'].map(lambda p: f'${p:.2f}' if p == p else 'n/a')
+        st.dataframe(view, hide_index=True, width='stretch')
