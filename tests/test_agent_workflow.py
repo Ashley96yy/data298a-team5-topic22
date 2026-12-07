@@ -1,6 +1,6 @@
 import unittest
 import pandas as pd
-from src.agents.workflow import ChatEndpoint, AgentError, run_workflow
+from src.agents.workflow import ChatEndpoint, AgentError, run_workflow, retrieve, validate_review
 
 
 class Catalog:
@@ -37,6 +37,16 @@ class ScriptedLLM:
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_vector_candidates_still_match_explicit_product_type(self):
+        rows=retrieve(Catalog(),[1],PLAN,vector_scores={2:0.9,5:0.8})
+        self.assertEqual([r['item_idx'] for r in rows],[2])
+
+    def test_long_critic_feedback_can_request_revision(self):
+        review={'approved':False,'issues':['Please remove the incompatible item. '*8]}
+        self.assertEqual(validate_review(review),review)
+        with self.assertRaises(AgentError):
+            validate_review({'approved':False,'issues':['x'*1025]})
+
     def test_three_roles_and_model1_scores(self):
         rec=Catalog();llm=ScriptedLLM([PLAN,DRAFT,YES])
         r=run_workflow(rec,llm,[1],'moisturizer under $25')

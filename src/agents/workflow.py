@@ -111,6 +111,14 @@ Available evidence fields: title, brand, category, frozen catalog price.
 Return {"terms": [short product-type or brand strings], "max_price": number or null,
 "category": one supplied category or null, "unsupported": [requirements that cannot be verified]}.
 Use [] terms for a general recommendation request. Terms are AND filters over title/brand.
+Product types such as moisturizer, cleanser, sunscreen, lotion and cream ARE supported title
+search terms, not medical claims. A budget refers to frozen catalog prices unless the user
+explicitly asks for live/current prices. Do not mark ordinary product types or budgets unsupported.
+Example request "Find a moisturizer under $25" returns exactly:
+{"terms":["moisturizer"],"max_price":25,"category":null,"unsupported":[]}.
+Example request "Find a fragrance-free moisturizer under $25" returns:
+{"terms":["moisturizer"],"max_price":25,"category":null,"unsupported":["fragrance-free"]}.
+Only extract requirements actually present in the request; do not invent skin or ingredient needs.
 Do not infer ingredients, fragrance-free status, skin suitability, medical benefits or current prices
 from product titles. Put such requirements in unsupported. Include any other unrepresentable
 constraint (including exclusions, price minimums, multiple alternative categories) in unsupported.
@@ -125,13 +133,17 @@ UI filters, plan, evidence and Model 1 candidate list. Check IDs, preferences an
 Do not approve unsupported medical, ingredient or current-price claims. The displayed explanation
 will contain only exact catalog fields, not invented narrative. Return
 {"approved": true or false, "issues": [short correction requests]}. Approve only if all constraints
-are met, and use an empty issues list on approval. Otherwise give actionable issues.'''
+are met, and use an empty issues list on approval. Otherwise give actionable issues.
+Review ONLY IDs actually selected in draft.items. Unselected candidates are not recommendations.
+Do not require brand when brand is not in evidence_fields. Product types like moisturizer are
+supported by titles, and budgets use frozen catalog prices. Do not demand live price verification.
+If selected IDs, selected fields and explicit request constraints all match, approve the draft.'''
 
 
-def _strings(value, limit=8):
+def _strings(value, limit=8, max_length=120):
     if not isinstance(value, list) or len(value) > limit:
         raise AgentError('Invalid list in agent response.')
-    if any(not isinstance(s, str) or not s.strip() or len(s) > 120 for s in value):
+    if any(not isinstance(s, str) or not s.strip() or len(s) > max_length for s in value):
         raise AgentError('Invalid text in agent response.')
     return [s.strip() for s in value]
 
@@ -159,7 +171,7 @@ def retrieve(rec, history, plan, max_price=None, category=None, vector_scores=No
     catalog = rec.items
     mask = ~catalog['item_idx'].isin(history)
     hay = (catalog['title'].fillna('') + ' ' + catalog['brand'].fillna('')).str.casefold()
-    for term in (plan['terms'] if vector_scores is None else []):
+    for term in plan['terms']:
         mask &= hay.str.contains(term.casefold(), regex=False)
     bounds = [v for v in (max_price, plan['max_price']) if v is not None]
     if bounds:
@@ -222,7 +234,7 @@ def validate_draft(draft, candidates, k):
 def validate_review(review):
     if set(review) != {'approved','issues'} or type(review['approved']) is not bool:
         raise AgentError('Critic returned an invalid schema.')
-    issues = _strings(review['issues'])
+    issues = _strings(review['issues'], max_length=1024)
     if review['approved'] == bool(issues):
         raise AgentError('Critic verdict contradicts its issues.')
     return review
@@ -289,8 +301,14 @@ def run_workflow(rec, llm, history, request, k=5, max_price=None, category=None,
             except AgentError as error:
                 products = []
                 validation_issue = str(error)
+            # Only selected catalog rows are evidence for this review. The full pool stays
+            # available to the recommendation agent for its optional revision.
+            selected_ids = {row.get('item_idx') for row in draft.get('items', [])
+                            if isinstance(row, dict) and type(row.get('item_idx')) is int} if isinstance(draft.get('items'), list) else set()
+            review_candidates = [row for row in candidates if row['item_idx'] in selected_ids]
             review = validate_review(call('3. Critic & Verification', CRITIC,
-                {**context,'draft':draft,'deterministic_validation_issue':validation_issue}))
+                {**context,'candidates':review_candidates,'draft':draft,
+                 'deterministic_validation_issue':validation_issue}))
             if review['approved'] and not validation_issue:
                 result.products = products
                 result.status = 'accepted' if products else 'no_match'

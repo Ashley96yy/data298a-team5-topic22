@@ -49,6 +49,12 @@ except Exception:
                  'Optional: AGENT_INDEX_DIR for the verified MiniLM index. Configure AGENT_BASE_URL and AGENT_MODEL for real agent calls.')
     st.stop()
 
+def run_moisturizer_example():
+    """Populate reproducible inputs; the normal workflow performs fresh agent calls."""
+    st.session_state.update(studio_history=[int(x) for x in rec.examples.iloc[0]['train_items']][-50:],
+        studio_request='Find a moisturizer under $25', studio_category='Any',
+        studio_use_budget=True, studio_budget=25., studio_k=5, studio_run_example=True)
+
 st.session_state.setdefault('studio_history', [])
 with st.sidebar:
     st.write('**Retrieval:** ' + ('MiniLM vector search' if index is not None else 'Catalog text search'))
@@ -68,13 +74,13 @@ with st.sidebar:
 catalog_ids = [int(x) for x in rec.items.index]
 history = st.multiselect('Your product history', catalog_ids, key='studio_history', max_selections=50,
     format_func=lambda i: f'{i} · {rec.items.loc[i, "title"]}')
-request = st.text_input('What would you like to find?', value='Find a moisturizer under $25', max_chars=600)
+request = st.text_input('What would you like to find?', value='Find a moisturizer under $25', max_chars=600, key='studio_request')
 a,b,c = st.columns([2,1,1])
-category = a.selectbox('Category', ['Any'] + sorted(str(x) for x in rec.items.cat_l2.dropna().unique()))
-use_budget = b.checkbox('Set a budget', value=True)
-budget = b.number_input('Maximum catalog price ($)', min_value=0., value=25., step=1.)
-k = c.slider('Products to show', 1, 10, 5)
-consent = st.checkbox('Allow the configured LLM to receive this request and candidate catalog facts. Do not include personal information.')
+category = a.selectbox('Category', ['Any'] + sorted(str(x) for x in rec.items.cat_l2.dropna().unique()), key='studio_category')
+use_budget = b.checkbox('Set a budget', value=True, key='studio_use_budget')
+budget = b.number_input('Maximum catalog price ($)', min_value=0., value=25., step=1., key='studio_budget')
+k = c.slider('Products to show', 1, 10, 5, key='studio_k')
+consent = st.checkbox('Allow the configured LLM to receive this request and candidate catalog facts. Do not include personal information.', key='studio_consent')
 st.caption('Catalog evidence covers titles, brands, categories and recorded prices. Ingredient and medical claims are not verified.')
 endpoint_configured = bool(os.environ.get('AGENT_BASE_URL', '').strip())
 if not endpoint_configured:
@@ -82,7 +88,11 @@ if not endpoint_configured:
 fingerprint = json.dumps([history,request,category,use_budget,budget,k,consent])
 if st.session_state.get('studio_fingerprint') != fingerprint:
     st.session_state.pop('studio_result',None)
-if st.button('Find my recommendations →', type='primary', disabled=not history or not consent or not endpoint_configured):
+st.button('Run moisturizer example', on_click=run_moisturizer_example,
+    disabled=not consent or not endpoint_configured or not len(rec.examples),
+    help='Loads example history, Any category and a $25 budget, then runs all agents live.')
+run_example = st.session_state.pop('studio_run_example', False)
+if st.button('Find my recommendations →', type='primary', disabled=not history or not consent or not endpoint_configured) or (run_example and consent and endpoint_configured):
     st.session_state.pop('studio_result',None)
     try:
         endpoint = ChatEndpoint.from_env()
