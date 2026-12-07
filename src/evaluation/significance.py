@@ -196,6 +196,97 @@ def load_model(run_dirs, seeds=SEEDS):
     return users, averaged, {'seeds': sorted(by_seed), 'files': files}
 
 
+def cold_candidates(processed):
+    """Sorted cold test users and the number of items each case ranks against (the same for every model)."""
+    from src.evaluation import cold_start_data as cold
+    from src.evaluation.common import COLD_FILES, load_evaluator
+    _, data, hashes = load_evaluator(processed, COLD_FILES)
+    variant = cold.load_cold_variant(processed, data)
+    view = cold.test_view(variant['frame'])
+    users, _ = cold.case_users(variant['frame'])
+    return users, cold.candidate_counts(view, users, variant['removed'], data['n_items']), hashes
+
+
+def load_cold_records(paths, users, candidates, seeds=SEEDS):
+    """Per-case relative rank (rank / candidates) and NDCG@10, averaged over the seeds of one model.
+
+    Each record is a cold_evaluation.json from src.evaluation.cold_start; its cold-case ranks must reproduce the
+    mean relative rank it recorded, and every seed must cover exactly the given cold users.
+    """
+    by_seed, files = {}, {}
+    for path in map(Path, paths):
+        record = json.loads(path.read_text())
+        seed = int(record['seed'])
+        if seed in by_seed:
+            raise ValueError(f'seed {seed} is given twice')
+        ranked = record['cold_ranks']
+        order = np.argsort(ranked['user_idx'], kind='stable')
+        run_users = np.asarray(ranked['user_idx'], dtype=np.int64)[order]
+        ranks = np.asarray(ranked['ranks'], dtype=float)[order]
+        if not np.array_equal(run_users, users):
+            raise ValueError(f'{path}: cold users differ from the cold-start variant')
+        relative = ranks / candidates
+        if abs(relative.mean() - record['cold']['mean_relative_rank']) > MATCH_TOLERANCE:
+            raise ValueError(f'{path}: ranks do not reproduce the recorded mean relative rank')
+        by_seed[seed] = {'relative_rank': relative, f'NDCG@{K}': per_user_metrics(ranks)[f'NDCG@{K}']}
+        files[seed] = digest(path)
+    if tuple(sorted(by_seed)) != tuple(sorted(seeds)):
+        raise ValueError(f'seeds {sorted(by_seed)} do not match the committed seeds {sorted(seeds)}')
+    averaged = {name: np.mean([by_seed[s][name] for s in sorted(by_seed)], axis=0) for name in by_seed[seeds[0]]}
+    return averaged, {'seeds': sorted(by_seed), 'record_sha256': files}
+
+
+def cold_compare(a, b, seed=SEED, n_permutations=N_PERMUTATIONS, n_resamples=N_BOOTSTRAP):
+    """A minus B on per-case relative rank (lower is better, 0.5 = chance), with NDCG@10 as a secondary value."""
+    permutation_rng, bootstrap_rng = _streams(seed)
+    diff = a['relative_rank'] - b['relative_rank']
+    p, observed = randomization_test(diff, n_permutations, permutation_rng)
+    low, high = bootstrap_interval(diff, n_resamples, bootstrap_rng)
+    ndcg = a[f'NDCG@{K}'] - b[f'NDCG@{K}']
+    return {'metric': 'relative_rank', 'mean_a': float(a['relative_rank'].mean()),
+            'mean_b': float(b['relative_rank'].mean()), 'difference': observed, 'ci95': [low, high], 'p_value': p,
+            'significant': bool(p < ALPHA),
+            'secondary': {f'NDCG@{K}': {'mean_a': float(a[f'NDCG@{K}'].mean()), 'mean_b': float(b[f'NDCG@{K}'].mean()),
+                                         'difference': float(ndcg.mean()),
+                                         'ci95': list(bootstrap_interval(ndcg, n_resamples, _streams(seed)[1]))}}}
+
+
+def run_cold(args):
+    output = Path(args.output)
+    if output.exists():
+        raise FileExistsError(f'{output} exists; results are never overwritten')
+    models = dict(args.model)
+    if sorted(models) != ['Model 0', 'Model 1']:
+        raise ValueError('the cold-start comparison needs exactly "Model 0=..." and "Model 1=..." '
+                         '(three cold_evaluation.json files each)')
+    users, candidates, hashes = cold_candidates(Path(args.processed))
+    loaded = {name: load_cold_records(paths, users, candidates) for name, paths in models.items()}
+    row = {'a': 'Model 1', 'b': 'Model 0', **cold_compare(loaded['Model 1'][0], loaded['Model 0'][0])}
+    payload = {'commitment': 'docs/metrics_commitment.md, significance row, cold-start part (amendment of 2026-11-22)',
+               'settings': {'metric': 'per-case relative rank (rank / candidates; 0.5 = chance, lower is better)',
+                            'test': 'two-sided paired randomization (sign-flip)', 'permutations': N_PERMUTATIONS,
+                            'bootstrap_resamples': N_BOOTSTRAP, 'seed': SEED, 'alpha': ALPHA,
+                            'correction': 'none (one comparison in this table)',
+                            'seed_averaging': 'per-case mean over seeds 42, 43 and 44', 'n_cases': int(len(users))},
+               'comparisons': [row], 'sources': {name: info for name, (_, info) in loaded.items()},
+               'verified_inputs': hashes, 'code_sha256': digest(Path(__file__)), 'versions': _versions(),
+               'created_utc': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+    output.mkdir(parents=True)
+    write_new(output / 'significance.json', json.dumps(json_ready(payload), indent=2, allow_nan=False) + '\n')
+    nd = row['secondary'][f'NDCG@{K}']
+    lines = ['# Cold-start paired test: Model 1 vs Model 0 on new-product test cases', '',
+             '| Comparison (A minus B) | Relative rank A | Relative rank B | Difference | 95% CI | p | Significant |',
+             '|---|---|---|---|---|---|---|',
+             f"| Model 1 vs Model 0 | {row['mean_a']:.4f} | {row['mean_b']:.4f} | {row['difference']:+.4f} "
+             f"| [{row['ci95'][0]:+.4f}, {row['ci95'][1]:+.4f}] | {_p_text(row['p_value'])} "
+             f"| {'yes' if row['significant'] else 'no'} |", '',
+             f'{len(users):,} cold test cases. Relative rank is rank / candidates per case, 0.5 = chance, lower is better, '
+             'so a negative difference means Model 1 ranks the new product higher. '
+             f"NDCG@10 (secondary): Model 1 {nd['mean_a']:.5f}, Model 0 {nd['mean_b']:.5f}.", '']
+    write_new(output / 'significance.md', '\n'.join(lines))
+    print(f"Model 1 vs Model 0 (cold): relative rank {row['difference']:+.4f}, p = {_p_text(row['p_value'])}")
+
+
 def load_baselines(directory):
     """Per-user metrics for the baselines saved by the `baselines` command."""
     directory = Path(directory)
@@ -360,9 +451,14 @@ def main(argv=None):
                       help='"Model 0=run_dir,run_dir,run_dir" (repeat for Model 1)')
     comp.add_argument('--baseline-ranks', help='directory written by the baselines command')
     comp.add_argument('--output', required=True, help='new directory')
+    cold = commands.add_parser('cold', help='committed cold-start comparison: Model 1 vs Model 0 on relative rank')
+    cold.add_argument('--processed', default='data/processed')
+    cold.add_argument('--model', action='append', type=parse_model, default=[],
+                      help='"Model 0=seed42.json,seed43.json,seed44.json" (cold_evaluation.json files; repeat for Model 1)')
+    cold.add_argument('--output', required=True, help='new directory')
     args = parser.parse_args(argv)
     try:
-        run_baselines(args) if args.command == 'baselines' else run_compare(args)
+        {'baselines': run_baselines, 'compare': run_compare, 'cold': run_cold}[args.command](args)
     except (FileNotFoundError, FileExistsError, KeyError, ValueError) as error:
         sys.exit(f'Not run: {error}')
 

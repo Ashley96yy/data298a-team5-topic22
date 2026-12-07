@@ -121,7 +121,34 @@ Model 0 behaves like popularity on new products, not like chance (relative rank
 softmax training uses every catalog item as a negative, so the embeddings of
 products that never appear as a target are pushed down. Profile distillation
 does not change this, because those ID embeddings are still never trained. The
-item-text embedding variant of Model 1 is the one meant to close the gap.
+item text in Model 1 was expected to close the gap.
+
+Model 1 on the cold variant (method declared in the amendment entry of
+2026-12-06): `train_model1 --cold-start-variant` trains the committed Model 1
+arm on the cold sequences. Users whose main training history contains a cold
+product (3,323) get no distillation target, because their profile was written
+from that history; the reducer is fit on the other users. Item text of cold
+products is kept. `evaluate` loads the Model 1 checkpoints with the same
+checks, and `significance cold` runs the committed comparison on per-case
+relative rank against the Model 0 cold runs.
+
+Result (`docs/project_notes/model1_cold_start_20261206`): Model 1, which includes
+the item text, ranks new products slightly lower than Model 0 (relative rank
+0.954 against 0.940, paired difference +0.0140, 95% CI [+0.0078, +0.0198],
+p < 0.0001), so the item text as fused here does not close the gap.
+
+```sh
+python -B -m src.training.train_model1 --config configs/config.json --grid-index 7 --seed 42 \
+  --optimizer Adam --device mps --targets profiles_e5_large.npz --alpha 0.8 --stage1-epochs 7 \
+  --item-text-embeddings <MiniLM artifact> --cold-start-variant --output-dir results/model1_cold_s42
+python -B -m src.evaluation.cold_start evaluate --device mps --config configs/config.json --grid-index 7 \
+  --label "Model 1" --run-dirs results/model1_cold_s42 results/model1_cold_s43 results/model1_cold_s44 \
+  --output-dir results/model1_cold_start_3seeds
+python -B -m src.evaluation.significance cold --processed data/processed \
+  --model "Model 0=<seed_42_cold_evaluation.json>,<seed_43 ...>,<seed_44 ...>" \
+  --model "Model 1=results/model1_cold_s42/cold_evaluation.json,<s43>,<s44>" \
+  --output results/significance_cold
+```
 
 ## Model 1 test evaluation
 
