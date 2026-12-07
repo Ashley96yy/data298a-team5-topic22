@@ -17,7 +17,7 @@ st.markdown('''<style>
 .hero{background:linear-gradient(115deg,#e6f6ef,#edf0ff);border:1px solid #d4e5df;border-radius:24px;padding:30px;margin-bottom:24px;color:#173b38}
 .hero h1{font-size:2.7rem;margin:4px 0 8px;letter-spacing:-1px}.hero p{margin:0;max-width:740px}
 .eyebrow{font-size:12px;font-weight:700;letter-spacing:2px;color:#526b65}
-.step{border-radius:16px;padding:18px;background:#eef6f3;border:1px solid #d6e8df;height:130px;color:#193c37}
+.step{border-radius:16px;padding:18px;background:#eef6f3;border:1px solid #d6e8df;min-height:130px;margin-bottom:12px;color:#193c37}
 .step b{display:block;font-size:17px;margin-bottom:6px}.step span{font-size:14px}
 .product{background:#fff;border:1px solid #d5e6de;border-top:5px solid #278a77;border-radius:16px;padding:22px;margin:12px 0;color:#193c37;min-height:240px}
 .product h3{font-size:19px;margin:10px 0}.product .price{font-size:24px;font-weight:700;color:#216857}.product p{font-size:14px;overflow-wrap:anywhere}
@@ -76,6 +76,8 @@ budget = b.number_input('Maximum catalog price ($)', min_value=0., value=25., st
 k = c.slider('Products to show', 1, 10, 5)
 consent = st.checkbox('Allow the configured LLM to receive this request and candidate catalog facts. Do not include personal information.')
 st.caption('Catalog evidence covers titles, brands, categories and recorded prices. Ingredient and medical claims are not verified.')
+if not os.environ.get('AGENT_BASE_URL'):
+    st.warning('Qwen endpoint is not connected. Real catalog and Model 1 are loaded; the three-agent run needs an endpoint.')
 fingerprint = json.dumps([history,request,category,use_budget,budget,k,consent])
 if st.session_state.get('studio_fingerprint') != fingerprint:
     st.session_state.pop('studio_result',None)
