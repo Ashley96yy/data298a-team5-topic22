@@ -76,12 +76,13 @@ budget = b.number_input('Maximum catalog price ($)', min_value=0., value=25., st
 k = c.slider('Products to show', 1, 10, 5)
 consent = st.checkbox('Allow the configured LLM to receive this request and candidate catalog facts. Do not include personal information.')
 st.caption('Catalog evidence covers titles, brands, categories and recorded prices. Ingredient and medical claims are not verified.')
-if not os.environ.get('AGENT_BASE_URL'):
+endpoint_configured = bool(os.environ.get('AGENT_BASE_URL', '').strip())
+if not endpoint_configured:
     st.warning('Qwen endpoint is not connected. Real catalog and Model 1 are loaded; the three-agent run needs an endpoint.')
 fingerprint = json.dumps([history,request,category,use_budget,budget,k,consent])
 if st.session_state.get('studio_fingerprint') != fingerprint:
     st.session_state.pop('studio_result',None)
-if st.button('Find my recommendations →', type='primary', disabled=not history or not consent):
+if st.button('Find my recommendations →', type='primary', disabled=not history or not consent or not endpoint_configured):
     st.session_state.pop('studio_result',None)
     try:
         endpoint = ChatEndpoint.from_env()
@@ -93,6 +94,8 @@ if st.button('Find my recommendations →', type='primary', disabled=not history
             status.update(label='Review complete',state='error' if result.status=='error' else 'complete')
         st.session_state.studio_result = result
         st.session_state.studio_fingerprint = fingerprint
+    except AgentError as error:
+        st.error(str(error))
     except Exception:
         st.error('The workflow could not finish. Check the endpoint, index and model configuration. No recommendations were published.')
 
