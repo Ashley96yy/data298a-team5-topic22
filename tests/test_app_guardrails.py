@@ -158,6 +158,34 @@ class AppGuardrailTests(unittest.TestCase):
         history = set(at.session_state['history'])
         self.assertFalse(history & set(at.dataframe[1].value['title'].str.replace('Product ', '').astype(int)))
 
+    def test_bad_index_folder_only_affects_the_retrieval_section(self):
+        at = self.run_app(with_index=False)
+        import streamlit as st
+        st.cache_resource.clear()
+        os.environ['ITEM_INDEX_DIR'] = str(Path(self.tmp.name) / 'no_such_index')
+        at = AppTest.from_file(str(ROOT / 'app' / 'Recommendations.py'), default_timeout=60)
+        at.run()
+        self.assertFalse(at.exception)
+        self.assertEqual(len(at.dataframe[0].value), 10)                # recommendations still render
+        self.assertTrue(any('not loaded' in c.value for c in at.caption))
+
+    def test_text_query_without_sentence_transformers_falls_back(self):
+        import sys
+        saved = sys.modules.get('sentence_transformers', 'absent')
+        sys.modules['sentence_transformers'] = None                    # makes "import sentence_transformers" fail
+        try:
+            at = self.run_app(with_index=True)
+            [b for b in at.button if b.label == 'Load a real example user'][0].click().run()
+            [t for t in at.text_input if t.key == 'retrieval_text'][0].set_value('gentle moisturizer').run()
+            self.assertFalse(at.exception)
+            self.assertTrue(any('sentence-transformers' in w.value for w in at.warning))
+            self.assertEqual(len(at.dataframe), 2)                      # history-based fallback still shows items
+        finally:
+            if saved == 'absent':
+                sys.modules.pop('sentence_transformers', None)
+            else:
+                sys.modules['sentence_transformers'] = saved
+
     def test_cold_start_shows_the_guardrail_note(self):
         at = self.run_app(with_index=False)
         self.assertTrue(any('popular' in c.value.lower() for c in at.caption))

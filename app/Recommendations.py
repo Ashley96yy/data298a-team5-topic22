@@ -47,8 +47,11 @@ def load_index():
     folder = os.environ.get('ITEM_INDEX_DIR')
     if not folder:
         return None, 'not loaded (set ITEM_INDEX_DIR)'
-    from src.retrieval.item_index import ItemIndex
-    return ItemIndex.load(folder), 'loaded'
+    try:
+        from src.retrieval.item_index import ItemIndex
+        return ItemIndex.load(folder), 'loaded'
+    except Exception as error:      # a missing or unverified index must never stop the recommendation page
+        return None, f'not loaded ({type(error).__name__}: {error})'
 
 
 rec = load_recommender()
@@ -159,14 +162,27 @@ else:
         filters['price_max'] = float(price_max)
     if category != '(any)':
         filters['categories'] = category
+    def closest_to_history():
+        rows = [index.row_of[i] for i in history if i in index.row_of]
+        if not rows:
+            return None
+        return index.search_vector(index.embeddings[rows].mean(axis=0), k=10, exclude_items=history, **filters)
+
     hits = None
     if text.strip():
-        hits = index.search(text, k=10, exclude_items=history, **filters)
-        st.caption('Closest products to your description.')
+        try:
+            hits = index.search(text, k=10, exclude_items=history, **filters)
+            st.caption('Closest products to your description.')
+        except ImportError:
+            st.warning('Text search needs sentence-transformers: pip install -r requirements-item-text.txt. '
+                       'Showing products closest to your history instead, if there is one.')
+            hits = closest_to_history()
+        except Exception as error:      # for example the encoder cannot be downloaded
+            st.warning(f'Text search failed ({type(error).__name__}). Showing products closest to your history instead, if there is one.')
+            hits = closest_to_history()
     elif history:
-        rows = [index.row_of[i] for i in history if i in index.row_of]
-        if rows:
-            hits = index.search_vector(index.embeddings[rows].mean(axis=0), k=10, exclude_items=history, **filters)
+        hits = closest_to_history()
+        if hits is not None:
             st.caption('No description typed: showing products whose text is closest to your history.')
     if hits is None:
         st.caption('Type a description, or pick products above to see similar items.')

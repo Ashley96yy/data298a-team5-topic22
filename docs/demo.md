@@ -128,8 +128,9 @@ Hosted app: connect the private repository to a free host such as Streamlit Comm
 
 ## Item-text retrieval (optional)
 Set `ITEM_INDEX_DIR` to a verified `item_index_minilm_v1` folder (see `src/retrieval/item_index.py`) before starting Streamlit.
-Text queries also need `sentence-transformers` (see `requirements-item-text.txt`); closeness-to-history search needs only numpy and pandas.
-Without the variable the app runs as before and the section says retrieval is not loaded.
+Text queries also need `sentence-transformers`: `pip install -r requirements-item-text.txt`. Closeness-to-history search needs only numpy and pandas.
+Without the variable, or if the index cannot be loaded or verified, the recommendation page still renders and section 3 says why retrieval is not loaded.
+If `sentence-transformers` is missing, a text query shows a warning and falls back to closeness-to-history search.
 
 ## Tested, and not tested
 Tested: recommender logic and both pages with Streamlit's headless test runner; the guardrail wiring and the retrieval section on a small synthetic catalog (`tests/test_app_guardrails.py`); the pipeline runner with stand-in notebooks
