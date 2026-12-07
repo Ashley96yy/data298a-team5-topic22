@@ -149,3 +149,55 @@ python3 -m unittest tests.test_agent_workflow tests.test_agent_endpoint \
 
 UI tests inject fixtures in the test process only. They validate UI interactions,
 not a live Model 1 checkpoint, downloaded MiniLM encoder or real Qwen response.
+
+
+## Starting the missing Qwen backend
+
+The saved Model 1 checkpoint supports the original demo without a live LLM.
+The three agent calls require a separate running Qwen server. GitHub contains
+its model ID and revision, but does not itself host that server.
+
+Use an available Linux NVIDIA GPU host with at least 24 GB VRAM and sufficient
+free disk for the model weights and serving environment (reserve 40 GB or more).
+Capacity must be tested on the chosen GPU; this launcher has not yet been run
+on GPU hardware. Do not install this stack on the 8 GB demo CPU instance.
+
+On the GPU host, from this branch checkout:
+
+```bash
+uv venv --python 3.11 .venv-qwen
+source .venv-qwen/bin/activate
+uv pip install 'vllm>=0.17.0' --torch-backend auto
+bash scripts/serve_qwen_demo.sh
+```
+
+The launcher pins the project model revision, disables thinking, limits context
+to 8192 tokens and concurrency to one, and listens only on loopback. Keep that
+terminal running. Record the installed vLLM version after a successful smoke test.
+Reference: https://recipes.vllm.ai/Qwen/Qwen3.5-9B
+
+From the Mac, create an SSH tunnel using your actual GPU host and login:
+
+```bash
+ssh -N -L 8000:127.0.0.1:8000 YOUR_GPU_SSH_LOGIN
+```
+
+In a separate Mac terminal, in this repository and the existing app environment:
+
+```bash
+export AGENT_BASE_URL=http://127.0.0.1:8000/v1
+export AGENT_MODEL=Qwen/Qwen3.5-9B
+python scripts/check_agent_endpoint.py
+```
+
+The check sends a tiny synthetic request, not user history or catalog data.
+After it passes, restart only the separate Studio process with these environment
+variables plus its existing artifact/checkpoint/index settings. Then use an
+example history and a simple catalog request such as "Find a moisturizer under
+$25". Confirm the trace includes Preference, Recommendation and Critic calls,
+and inspect the final products, budget and evidence. A successful connection
+check alone does not establish end-to-end agent acceptance.
+
+Do not open the Qwen port publicly. For a later AWS app deployment, use an
+accessible authenticated HTTPS endpoint or a separately configured secure tunnel.
+The Mac-local tunnel URL cannot be copied into an AWS container unchanged.
