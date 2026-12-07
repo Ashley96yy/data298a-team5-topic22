@@ -1,0 +1,89 @@
+{
+  "commitment": "docs/metrics_commitment.md, significance row, cold-start part (amendment of 2026-11-22)",
+  "settings": {
+    "metric": "per-case relative rank (rank / candidates; 0.5 = chance, lower is better)",
+    "test": "two-sided paired randomization (sign-flip)",
+    "permutations": 10000,
+    "bootstrap_resamples": 10000,
+    "seed": 2026,
+    "alpha": 0.05,
+    "correction": "none (one comparison in this table)",
+    "seed_averaging": "per-case mean over seeds 42, 43 and 44",
+    "n_cases": 1142
+  },
+  "comparisons": [
+    {
+      "a": "Model 1",
+      "b": "Model 0",
+      "metric": "relative_rank",
+      "mean_a": 0.9540593259264598,
+      "mean_b": 0.9400911030334259,
+      "difference": 0.01396822289303383,
+      "ci95": [
+        0.00775331997705736,
+        0.019844520608173134
+      ],
+      "p_value": 9.999000099990002e-05,
+      "significant": true,
+      "secondary": {
+        "NDCG@10": {
+          "mean_a": 0.0,
+          "mean_b": 0.0,
+          "difference": 0.0,
+          "ci95": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    }
+  ],
+  "sources": {
+    "Model 0": {
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "record_sha256": {
+        "42": "cbf3dbd61ab3a328b2756f476808a3d95e8033d2cb2267f087395c82d5d395d8",
+        "43": "c7fe846501833ae9f331d5a3eeff430493cf36c260c259dca058e92749d96be0",
+        "44": "9678e9ffa4a8daa90d72990af367e480f2be66d2b09424edb70370fdbd93a251"
+      }
+    },
+    "Model 1": {
+      "seeds": [
+        42,
+        43,
+        44
+      ],
+      "record_sha256": {
+        "42": "701cc592ecd2d52852cdcb4ce334d4a6efa7d736477382d04ef5a4e6b9754bb5",
+        "43": "84c0cb022c586371704634347b253424ae1f454f1203a370c452fa7ccf7e864a",
+        "44": "710f9b8f43e0393aacba5722c500c3225e29e8fc13aef892ada7cc35ba7c00ac"
+      }
+    }
+  },
+  "verified_inputs": {
+    "dataset_info.json": "1362796b6f1f4dc38da210aa9a485815fc1bb6f612edc7b120138ec4d8ac9878",
+    "rec_eval.py": "9748b9578d3192a5359379499ae7a2958b620b961707e775312bf1b409c83c5c",
+    "sequences.parquet": "0a55f2c375c06594b322d1e23dcd49d975ac7f8e1f7db12e4cc8bea59128186a",
+    "eval/eval_protocol.json": "c3111e2664496d1ffae354fce9706f32ee66463683e564aa9fc2315be882c8cf",
+    "eval/neg_val.npy": "9d0b21f60f5cfa51a5daa2ba90feee842a13062b099518aa5d2867bc03a03e4e",
+    "eval/neg_test.npy": "2245ce867c78122d3c075cbe9a8eb26e006b2c34a6171aec4d897aa677a2c57d",
+    "eval/eval_cases.parquet": "cc61b46369f59cf3069c0686d51a8be1b4840d3ded3a1c757db461227fbb4a3e",
+    "groups/item_groups.parquet": "6d941959f92b14c319d5c7ec4088df1bd26d74624d3a43f8a444d6c8210bf8fa",
+    "groups/user_groups.parquet": "6336e8c7ee89f53efe15f318d09942644cea19d4939d6aa71d419a078406f584",
+    "cold_start/cold_items.npy": "ea134b727b62e4b492537010b14d36538cfbd7ed68613a27b2e290269341e7df",
+    "cold_start/cold_sequences.parquet": "2fdff9788a397f3d43447cb05c63f4c74a509f39345d18a2d93460f4c8e11ef0",
+    "cold_start/cold_start_info.json": "16a6d8de2b57f5b605f504e1ea905a8396a51591e6a858eed3ffc9354d3e80d1"
+  },
+  "code_sha256": "c586a68fd925717e9a914fb7aef4ec941209540e6390ac845a28b7111d11029a",
+  "versions": {
+    "python": "3.11.15",
+    "numpy": "2.2.6",
+    "scipy": "1.17.1",
+    "pandas": "2.3.2"
+  },
+  "created_utc": "2026-12-07T04:12:50+00:00"
+}
