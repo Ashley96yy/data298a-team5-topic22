@@ -3,3 +3,5 @@
 transformers==4.57.1
 huggingface-hub==0.36.0
 safetensors==0.6.2
+# Needed for text queries in src/retrieval/item_index.py (the demo's description search). torch comes from requirements.txt.
+sentence-transformers==5.1.2
